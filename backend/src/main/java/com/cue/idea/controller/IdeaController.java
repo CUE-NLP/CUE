@@ -60,7 +60,7 @@ public class IdeaController {
                     + "**키워드(`keywords`, 최대 2개·각 1~50자)를 보내면 AI 추출 없이 그 값을 쓰고(`keywordOrigin=USER`), 비어 있을 때만 AI가 추출한다(`keywordOrigin=AI`).** "
                     + "IT 세부 종류(`itCategory`: AI_ML·DEV_TOOLS_INFRA·WEB_APP_SERVICE·DATA_ANALYTICS)는 키워드와 무관하게 항상 AI가 판단하고, 대분류 `type`은 항상 IT다. "
                     + "원문(`rawText`, 선택, 최대 10000자)은 조회용으로 저장하며 평가에는 쓰지 않는다. 즐겨찾기는 false로 시작한다. "
-                    + "점수는 첫 평가 전까지 0, 가중치는 5개 기준(문제 중요성·시장 수요·시장 차별성·기술적 실현 가능성·트렌디함) 각 20%. "
+                    + "점수는 첫 평가 전까지 0, 기본 가중치는 문제 중요성 23%·시장 수요 23%·시장 차별성 22%·기술적 실현 가능성 22%·트렌디함 10%. "
                     + "**ACTIVE로 저장되면 서버가 커밋 뒤 첫 평가를 비동기로 자동 시작한다**(`evaluationStatus`가 QUEUED→RUNNING→IDLE; 폴링은 `GET /api/ideas/{id}`). 키워드가 3개 이상이거나 빈 문자열·50자 초과면 `G004`.")
     @ApiErrors(ErrorCode.USER_NOT_FOUND)
     @PostMapping

@@ -11,5 +11,5 @@ import java.util.Map;
 public record UpdateWeightsRequest(
         @Schema(description = "ScoreType → 가중치(%). 키: PROBLEM_IMPORTANCE(문제 중요성), MARKET_DEMAND(시장 수요), "
                 + "MARKET_DIFFERENTIATION(시장 차별성), TECH_FEASIBILITY(기술적 실현 가능성), TREND(트렌디함)",
-                example = "{\"PROBLEM_IMPORTANCE\": 20, \"MARKET_DEMAND\": 20, \"MARKET_DIFFERENTIATION\": 20, \"TECH_FEASIBILITY\": 20, \"TREND\": 20}")
+                example = "{\"PROBLEM_IMPORTANCE\": 23, \"MARKET_DEMAND\": 23, \"MARKET_DIFFERENTIATION\": 22, \"TECH_FEASIBILITY\": 22, \"TREND\": 10}")
         @NotNull Map<ScoreType, Integer> weights) {}

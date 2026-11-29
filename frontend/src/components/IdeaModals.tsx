@@ -92,6 +92,15 @@ export function WeightsPicker({
   )
 }
 
+// 서버의 기본 가중치와 같은 값 (점수 정보가 없을 때만 쓴다)
+const defaultWeights: Record<ScoreType, number> = {
+  PROBLEM_IMPORTANCE: 23,
+  MARKET_DEMAND: 23,
+  MARKET_DIFFERENTIATION: 22,
+  TECH_FEASIBILITY: 22,
+  TREND: 10,
+}
+
 export function WeightsModal({
   idea,
   count = 1,
@@ -112,7 +121,7 @@ export function WeightsModal({
           type,
           idea.scores?.find((score) => score.type === type)?.pendingWeightPercent ??
             idea.scores?.find((score) => score.type === type)?.weightPercent ??
-            20,
+            defaultWeights[type],
         ]),
       ) as Record<ScoreType, number>,
   )

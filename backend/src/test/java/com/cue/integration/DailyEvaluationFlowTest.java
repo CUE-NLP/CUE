@@ -167,8 +167,8 @@ class DailyEvaluationFlowTest {
         var first = evaluate(token, id);
         assertEquals("EVALUATED", first.get("status").asString());
         assertTrue(first.get("changed").asBoolean());
-        // (70+60+40+80+65) * 0.2 = 63 — 4개 기준(키워드 근거) + TREND 첫 평가
-        assertEquals(63.0, first.get("idea").get("totalScore").asDouble());
+        // 70*0.23 + 60*0.23 + 40*0.22 + 80*0.22 + 65*0.10 = 62.8 — 4개 기준(키워드 근거) + TREND 첫 평가
+        assertEquals(62.8, first.get("idea").get("totalScore").asDouble());
         assertTrue(first.get("idea").get("hasNewChange").asBoolean());
         assertEquals(5, evaluationCount(id));                       // 기준마다 0 → 점수로의 변화가 평가 행으로 남는다
         assertEquals(1, count("select count(*) from idea_score_histories where idea_id = ?", id)); // 하루 평가는 이력 1행
@@ -433,7 +433,7 @@ class DailyEvaluationFlowTest {
     void 예약된_가중치는_평가_턴_시작에_적용되고_총점이_바뀌면_이력_스냅샷만_남긴다() throws Exception {
         String token = signUpAndLogin("weight@cue.com");
         long id = createIdea(token, FULL);
-        evaluate(token, id); // 총점 63, 이력 1건
+        evaluate(token, id); // 총점 62.8, 이력 1건
         String lastAt = mapper.readTree(mvc.perform(get("/api/ideas/" + id).header("Authorization", token))
                 .andReturn().getResponse().getContentAsString()).get("data").get("lastEvaluatedAt").asString();
 
@@ -451,7 +451,7 @@ class DailyEvaluationFlowTest {
         assertEquals(2, count("select count(*) from idea_score_histories where idea_id = ?", id));
         mvc.perform(get("/api/ideas/" + id + "/history").header("Authorization", token))
                 .andExpect(jsonPath("$.data.items[1].totalScore").value(70.0))
-                .andExpect(jsonPath("$.data.items[1].totalDifference").value(7.0));
+                .andExpect(jsonPath("$.data.items[1].totalDifference").value(7.2));
     }
 
     // ===== 수동 API 권한·에러 =====
@@ -591,7 +591,7 @@ class DailyEvaluationFlowTest {
         assertEquals(2, historyCount(id)); // 같은 날은 한 건
         assertEquals(5, evaluationCount(id));
         mvc.perform(get("/api/ideas/" + id + "/history").header("Authorization", token))
-                .andExpect(jsonPath("$.data.items[1].totalScore").value(63.0))
+                .andExpect(jsonPath("$.data.items[1].totalScore").value(62.8))
                 .andExpect(jsonPath("$.data.items[1].totalDifference").value(0.0));
         mvc.perform(get("/api/ideas/" + id).header("Authorization", token))
                 .andExpect(jsonPath("$.data.hasNewChange").value(false));
