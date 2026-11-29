@@ -29,6 +29,8 @@ export type Idea = {
   lastEvaluationErrorCode: string | null
   keywords: string[]
   createdAt: string
+  favorite: boolean
+  rawText: string | null
 }
 export const IDEA_TITLE_MAX_LENGTH = 60
 export type IdeaFields = {
@@ -59,15 +61,29 @@ export type StructureResult = Omit<IdeaFields, 'title'> & {
 }
 export const structureIdea = (text: string) =>
   request<StructureResult>('/api/ideas/structure', 'POST', { text })
-export const createIdea = ({ title, ...fields }: IdeaFields) =>
-  request<Idea>('/api/ideas', 'POST', { type: 'IT', ...fields, title: title.trim() || undefined })
+export const createIdea = ({ title, ...fields }: IdeaFields, rawText: string) =>
+  request<Idea>('/api/ideas', 'POST', {
+    type: 'IT',
+    ...fields,
+    title: title.trim() || undefined,
+    rawText,
+  })
 export const getIdea = (id: number) => request<Idea>(`/api/ideas/${id}`)
-export const getIdeas = (status: 'ACTIVE' | 'HOLD', sort: 'TOTAL' | 'RECENT_RISE' = 'TOTAL') =>
-  request<{ items: Idea[]; count: number }>(`/api/ideas?status=${status}&sort=${sort}`)
+export const getIdeas = (
+  status: 'ACTIVE' | 'HOLD',
+  sort: 'TOTAL' | 'LATEST' | 'RECENT_RISE' = 'TOTAL',
+  favorite = false,
+) =>
+  request<{ items: Idea[]; count: number }>(
+    `/api/ideas?status=${status}&sort=${sort}&favorite=${favorite}`,
+  )
 export const evaluateIdea = (id: number) =>
   request<{ status: Idea['evaluationStatus']; idea: Idea }>(`/api/ideas/${id}/evaluate`, 'POST')
-export const updateIdea = (id: number, fields: Partial<IdeaFields>) =>
+export const updateIdea = (id: number, fields: Partial<IdeaFields> & { rawText?: string }) =>
   request<Idea>(`/api/ideas/${id}`, 'PATCH', fields)
+export const setIdeaFavorite = (id: number, favorite: boolean) =>
+  request<Idea>(`/api/ideas/${id}/favorite`, 'PATCH', { favorite })
+export const deleteIdea = (id: number) => request<void>(`/api/ideas/${id}`, 'DELETE')
 export const updateWeights = (id: number, weights: Record<ScoreType, number>) =>
   request<Idea>(`/api/ideas/${id}/weights`, 'PATCH', { weights })
 export const markIdeaChecked = (id: number) => request<Idea>(`/api/ideas/${id}/check`, 'POST')
@@ -78,7 +94,15 @@ export const getEvaluations = (id: number) =>
 // 내 ACTIVE 아이디어 전부를 지금 확인·평가하도록 큐에 넣는다 (시연·수동 평가용, 202)
 export type DemoRunResult = {
   queued: number[]
-  skipped: { ideaId: number; reason: 'ALREADY_QUEUED' | 'ALREADY_RUNNING' | 'QUEUE_FULL' }[]
+  skipped: {
+    ideaId: number
+    reason:
+      | 'ALREADY_QUEUED'
+      | 'ALREADY_RUNNING'
+      | 'ALREADY_EVALUATED_TODAY'
+      | 'COOLDOWN'
+      | 'QUEUE_FULL'
+  }[]
   trendRefreshed: boolean
 }
 export const runDemoEvaluation = (force = false) =>

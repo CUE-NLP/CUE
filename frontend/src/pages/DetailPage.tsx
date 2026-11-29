@@ -50,6 +50,9 @@ export default function DetailPage({
   idea,
   back,
   edit,
+  editRaw,
+  remove,
+  toggleFavorite,
   settings,
   reevaluate,
   busy,
@@ -61,6 +64,9 @@ export default function DetailPage({
   idea: Idea
   back: () => void
   edit: () => void
+  editRaw: () => void
+  remove: () => void
+  toggleFavorite: () => void
   settings: () => void
   reevaluate: () => void
   busy: boolean
@@ -212,7 +218,44 @@ export default function DetailPage({
       <div className={tw('detail-heading')}>
         <div className={tw('detail-title')}>
           <h1 className="min-w-0 flex-1 break-words font-bold">{ideaTitle(idea)}</h1>
-          <Status idea={idea} />
+          <div className="flex shrink-0 flex-col items-end gap-2">
+            <Status idea={idea} />
+            <div className="flex items-center gap-1" role="group" aria-label="아이디어 관리">
+              <button
+                type="button"
+                onClick={toggleFavorite}
+                disabled={busy}
+                aria-pressed={idea.favorite}
+                aria-label={idea.favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+                title={idea.favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+                className={`grid h-7 w-7 place-items-center rounded-lg border border-[#e8e1f8] bg-white text-[17px] leading-none disabled:opacity-50 ${idea.favorite ? 'text-[#f5ba20]' : 'text-[#b6a5dc]'}`}
+              >
+                {idea.favorite ? '★' : '☆'}
+              </button>
+              <button
+                type="button"
+                onClick={remove}
+                disabled={progress || busy}
+                aria-label="아이디어 삭제"
+                title={progress ? '평가가 끝난 뒤 삭제할 수 있어요' : '아이디어 삭제'}
+                className="grid h-7 w-7 place-items-center rounded-lg border border-[#e8e1f8] bg-white text-[#9a83b0] disabled:opacity-50"
+              >
+                <svg
+                  width="15"
+                  height="15"
+                  viewBox="0 0 24 24"
+                  fill="none"
+                  stroke="currentColor"
+                  strokeWidth="1.8"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  aria-hidden="true"
+                >
+                  <path d="M4 7h16M9 7V4h6v3M7 7l1 13h8l1-13M10 11v6M14 11v6" />
+                </svg>
+              </button>
+            </div>
+          </div>
         </div>
         <div className={tw('total-summary')}>
           <div className="flex items-baseline gap-0.5 whitespace-nowrap">
@@ -231,11 +274,6 @@ export default function DetailPage({
               {dateText(recordedAt)} 기준
             </small>
           )}
-          {evaluated(idea) && previousPoint && (
-            <small className="block w-full whitespace-nowrap text-right text-[12px] text-[#647096]">
-              이전 {dateText(previousPoint.evaluatedAt)} · {scoreText(previousPoint.totalScore)}점
-            </small>
-          )}
         </div>
         {notice && (
           <div
@@ -245,33 +283,32 @@ export default function DetailPage({
             {notice.text}
           </div>
         )}
-        {idea.status === 'HOLD' && (
-          <div className="mb-3 rounded-xl border border-[#e8e1f8] bg-[#fcfbff] px-3 py-2.5 text-[12px] leading-relaxed">
-            <div className="font-semibold text-[#6938ff]">작성 {dateTimeText(idea.createdAt)}</div>
-            <p className="mt-1 text-[#647096]">
-              입력 원문은 서버에 저장되지 않아 확인할 수 없어요.
-            </p>
-          </div>
-        )}
-        <div className={tw('detail-actions')}>
-          <button
-            onClick={edit}
-            disabled={progress}
-            title={progress ? '평가 중에는 수정할 수 없어요' : undefined}
-          >
-            ✎ 구조화 수정
-          </button>
-          <button onClick={settings}>☷ 평가 설정</button>
-          <button onClick={summary}>▤ 카드 요약</button>
-          {idea.status === 'ACTIVE' && (
+        <div className={`${tw('detail-actions')} !flex-col`}>
+          <div className="flex w-full gap-2 [&_button]:min-w-0 [&_button]:flex-1">
             <button
-              onClick={reevaluate}
-              disabled={progress || busy}
-              title="이 아이디어만 평가 요청"
+              onClick={edit}
+              disabled={progress}
+              title={progress ? '평가 중에는 수정할 수 없어요' : undefined}
             >
-              ↻ 이 아이디어 재평가
+              ✎ 구조화 수정
             </button>
-          )}
+            <button onClick={settings}>☷ 평가 설정</button>
+            {idea.status === 'ACTIVE' && (
+              <button
+                onClick={reevaluate}
+                disabled={progress || busy}
+                title="이 아이디어만 평가 요청"
+              >
+                재평가
+              </button>
+            )}
+          </div>
+          <div className="flex w-full gap-2 [&_button]:flex-1">
+            <button type="button" onClick={editRaw} disabled={busy}>
+              원문 확인
+            </button>
+            <button onClick={summary}>▤ 카드 요약</button>
+          </div>
         </div>
       </div>
       <div className={tw('detail-tabs')} role="tablist">

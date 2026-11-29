@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
-import { getIdeas, type Idea } from '../api/ideas'
+import { getIdeas, setIdeaFavorite, type Idea } from '../api/ideas'
 import {
   BottomNav,
   Brand,
@@ -65,15 +65,30 @@ export default function MyIdeasPage({
 }) {
   const [allIdeas, setAllIdeas] = useState<Idea[]>([])
   const [order, setOrder] = useState<Order>('recent')
+  const [favoritesOnly, setFavoritesOnly] = useState(false)
+  const [favoriteCount, setFavoriteCount] = useState(0)
+  const [changingFavorite, setChangingFavorite] = useState<number | null>(null)
   const [current, setCurrent] = useState(0)
   const [loading, setLoading] = useState(true)
   const touchStart = useRef<number | null>(null)
 
   useEffect(() => {
     let active = true
-    Promise.all([getIdeas('ACTIVE'), getIdeas('HOLD')])
+    setLoading(true)
+    setAllIdeas([])
+    Promise.all([
+      getIdeas('ACTIVE', order === 'recent' ? 'LATEST' : 'TOTAL', favoritesOnly),
+      getIdeas('HOLD', order === 'recent' ? 'LATEST' : 'TOTAL', favoritesOnly),
+    ])
       .then(([activeIdeas, holdIdeas]) => {
-        if (active) setAllIdeas([...(activeIdeas.items || []), ...(holdIdeas.items || [])])
+        if (active) {
+          const received = [...(activeIdeas.items || []), ...(holdIdeas.items || [])]
+          setAllIdeas(received)
+          setFavoriteCount(
+            favoritesOnly ? received.length : received.filter((item) => item.favorite).length,
+          )
+          setCurrent(0)
+        }
       })
       .catch((error) => {
         if (active) onError(error)
@@ -84,7 +99,25 @@ export default function MyIdeasPage({
     return () => {
       active = false
     }
-  }, [])
+  }, [favoritesOnly, order])
+
+  async function toggleFavorite(idea: Idea) {
+    setChangingFavorite(idea.id)
+    try {
+      const saved = await setIdeaFavorite(idea.id, !idea.favorite)
+      setAllIdeas((old) =>
+        old
+          .map((item) => (item.id === idea.id ? saved : item))
+          .filter((item) => !favoritesOnly || item.favorite),
+      )
+      setFavoriteCount((count) => count + (saved.favorite ? 1 : -1))
+      if (favoritesOnly && !saved.favorite) setCurrent(0)
+    } catch (error) {
+      onError(error)
+    } finally {
+      setChangingFavorite(null)
+    }
+  }
 
   const ideas = [...allIdeas]
     .filter((idea) => order !== 'hold' || idea.status === 'HOLD')
@@ -140,6 +173,26 @@ export default function MyIdeasPage({
               </span>
             </button>
           ))}
+          <button
+            type="button"
+            className={favoritesOnly ? 'active' : ''}
+            aria-pressed={favoritesOnly}
+            aria-label={`즐겨찾기만 보기, ${favoriteCount}개`}
+            onClick={() => {
+              setFavoritesOnly((old) => !old)
+              setCurrent(0)
+            }}
+          >
+            <span
+              aria-hidden="true"
+              className={favoritesOnly ? 'text-[#f5ba20]' : 'text-[#b6a5dc]'}
+            >
+              ★
+            </span>
+            <span className="my-ideas-filter-count" aria-label={`${favoriteCount}개`}>
+              {favoriteCount}
+            </span>
+          </button>
         </div>
         <div className="my-ideas-view-toggle" role="group" aria-label="아이디어 보기 방식">
           <button
@@ -169,48 +222,63 @@ export default function MyIdeasPage({
           viewMode === 'list' ? (
             <div className="my-ideas-list" aria-label="내 아이디어 목록">
               {ideas.map((idea, index) => (
-                <button
-                  key={idea.id}
-                  type="button"
-                  className={`${tw('idea-tile')} my-ideas-list-card`}
-                  onClick={() => open(idea)}
-                >
-                  <span className="my-ideas-card-index" aria-label={`${index + 1}번째 아이디어`}>
-                    {index + 1}
-                  </span>
-                  <span className="my-ideas-list-main">
-                    <strong>{ideaTitle(idea)}</strong>
-                    <small>기록 {dateTimeText(idea.createdAt)}</small>
-                    <span className="my-ideas-list-preview">
-                      {idea.problem?.trim() ||
-                        idea.solution?.trim() ||
-                        idea.target?.trim() ||
-                        '구조화한 내용을 확인해 보세요.'}
+                <div key={idea.id} className="relative">
+                  <button
+                    type="button"
+                    className={`${tw('idea-tile')} my-ideas-list-card`}
+                    onClick={() => open(idea)}
+                  >
+                    <span className="my-ideas-card-index" aria-label={`${index + 1}번째 아이디어`}>
+                      {index + 1}
                     </span>
-                  </span>
-                  <span
-                    className={`my-ideas-status-dot ${idea.status === 'HOLD' ? 'hold' : idea.evaluationStatus === 'FAILED' ? 'failed' : evaluated(idea) && idea.evaluationStatus === 'IDLE' ? 'done' : 'pending'}`}
-                    role="img"
+                    <span className="my-ideas-list-main">
+                      <strong>{ideaTitle(idea)}</strong>
+                      <small>기록 {dateTimeText(idea.createdAt)}</small>
+                      <span className="my-ideas-list-preview">
+                        {idea.problem?.trim() ||
+                          idea.solution?.trim() ||
+                          idea.target?.trim() ||
+                          '구조화한 내용을 확인해 보세요.'}
+                      </span>
+                    </span>
+                    <span
+                      className={`my-ideas-status-dot ${idea.status === 'HOLD' ? 'hold' : idea.evaluationStatus === 'FAILED' ? 'failed' : evaluated(idea) && idea.evaluationStatus === 'IDLE' ? 'done' : 'pending'}`}
+                      role="img"
+                      aria-label={
+                        idea.status === 'HOLD'
+                          ? '보류 중'
+                          : idea.evaluationStatus === 'FAILED'
+                            ? '평가 실패'
+                            : evaluated(idea) && idea.evaluationStatus === 'IDLE'
+                              ? '평가 완료'
+                              : '평가 중 또는 평가 전'
+                      }
+                      title={
+                        idea.status === 'HOLD'
+                          ? '보류 중'
+                          : idea.evaluationStatus === 'FAILED'
+                            ? '평가 실패'
+                            : evaluated(idea) && idea.evaluationStatus === 'IDLE'
+                              ? '평가 완료'
+                              : '평가 중 또는 평가 전'
+                      }
+                    />
+                  </button>
+                  <button
+                    type="button"
+                    className={`absolute left-[13px] top-10 z-10 grid h-[26px] w-[26px] place-items-center rounded-lg bg-white/90 text-xl ${idea.favorite ? 'text-[#f5ba20]' : 'text-[#b6a5dc]'}`}
                     aria-label={
-                      idea.status === 'HOLD'
-                        ? '보류 중'
-                        : idea.evaluationStatus === 'FAILED'
-                          ? '평가 실패'
-                          : evaluated(idea) && idea.evaluationStatus === 'IDLE'
-                            ? '평가 완료'
-                            : '평가 중 또는 평가 전'
+                      idea.favorite
+                        ? `${ideaTitle(idea)} 즐겨찾기 해제`
+                        : `${ideaTitle(idea)} 즐겨찾기 추가`
                     }
-                    title={
-                      idea.status === 'HOLD'
-                        ? '보류 중'
-                        : idea.evaluationStatus === 'FAILED'
-                          ? '평가 실패'
-                          : evaluated(idea) && idea.evaluationStatus === 'IDLE'
-                            ? '평가 완료'
-                            : '평가 중 또는 평가 전'
-                    }
-                  />
-                </button>
+                    aria-pressed={idea.favorite}
+                    disabled={changingFavorite === idea.id}
+                    onClick={() => void toggleFavorite(idea)}
+                  >
+                    {idea.favorite ? '★' : '☆'}
+                  </button>
+                </div>
               ))}
             </div>
           ) : (
@@ -240,24 +308,37 @@ export default function MyIdeasPage({
                   const place = position(index)
                   if (place === 'back') return null
                   return (
-                    <button
-                      key={idea.id}
-                      type="button"
-                      className={`my-idea-card my-idea-card--${place}`}
-                      aria-label={
-                        place === 'center'
-                          ? `${ideaTitle(idea)} 상세 보기`
-                          : `${ideaTitle(idea)} 카드로 이동`
-                      }
-                      tabIndex={place === 'center' ? 0 : -1}
-                      onClick={() => (place === 'center' ? open(idea) : setCurrent(index))}
-                    >
+                    <div key={idea.id} className={`my-idea-card my-idea-card--${place}`}>
+                      <button
+                        type="button"
+                        className="absolute inset-0 z-10 rounded-[24px]"
+                        aria-label={
+                          place === 'center'
+                            ? `${ideaTitle(idea)} 상세 보기`
+                            : `${ideaTitle(idea)} 카드로 이동`
+                        }
+                        tabIndex={place === 'center' ? 0 : -1}
+                        onClick={() => (place === 'center' ? open(idea) : setCurrent(index))}
+                      />
                       <span className="my-idea-card-top">
-                        <span
-                          className="my-ideas-card-index"
-                          aria-label={`${index + 1}번째 아이디어`}
-                        >
-                          {index + 1}
+                        <span className="flex items-center gap-1">
+                          <span
+                            className="my-ideas-card-index"
+                            aria-label={`${index + 1}번째 아이디어`}
+                          >
+                            {index + 1}
+                          </span>
+                          <button
+                            type="button"
+                            className={`relative z-20 grid h-7 w-7 place-items-center rounded-lg bg-white/90 text-xl ${idea.favorite ? 'text-[#f5ba20]' : 'text-[#b6a5dc]'}`}
+                            aria-label={idea.favorite ? '즐겨찾기 해제' : '즐겨찾기 추가'}
+                            aria-pressed={idea.favorite}
+                            tabIndex={place === 'center' ? 0 : -1}
+                            disabled={changingFavorite === idea.id}
+                            onClick={() => void toggleFavorite(idea)}
+                          >
+                            {idea.favorite ? '★' : '☆'}
+                          </button>
                         </span>
                         <Status idea={idea} />
                       </span>
@@ -277,7 +358,7 @@ export default function MyIdeasPage({
                           {evaluated(idea) ? `${scoreText(idea.totalScore)}점` : '평가 전'}
                         </span>
                       </span>
-                    </button>
+                    </div>
                   )
                 })}
               </div>
@@ -305,9 +386,11 @@ export default function MyIdeasPage({
           <div className={`${tw('empty-state')} my-ideas-empty`}>
             {loading
               ? '아이디어를 불러오는 중…'
-              : order === 'hold'
-                ? '보류 중인 아이디어가 없어요.'
-                : '기록한 아이디어가 없어요.'}
+              : favoritesOnly
+                ? '즐겨찾기한 아이디어가 없어요.'
+                : order === 'hold'
+                  ? '보류 중인 아이디어가 없어요.'
+                  : '기록한 아이디어가 없어요.'}
           </div>
         )}
       </div>
