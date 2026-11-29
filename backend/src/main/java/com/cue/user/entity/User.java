@@ -33,4 +33,8 @@ public class User {
         this.passwordHash = passwordHash;
     }
 
+    public void changeNickname(String nickname) {
+        this.nickname = nickname;
+    }
+
 }

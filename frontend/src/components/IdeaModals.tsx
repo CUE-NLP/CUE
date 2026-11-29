@@ -92,6 +92,15 @@ export function WeightsPicker({
   )
 }
 
+// 서버의 기본 가중치와 같은 값 (점수 정보가 없을 때만 쓴다)
+const defaultWeights: Record<ScoreType, number> = {
+  PROBLEM_IMPORTANCE: 23,
+  MARKET_DEMAND: 23,
+  MARKET_DIFFERENTIATION: 22,
+  TECH_FEASIBILITY: 22,
+  TREND: 10,
+}
+
 export function WeightsModal({
   idea,
   count = 1,
@@ -112,7 +121,7 @@ export function WeightsModal({
           type,
           idea.scores?.find((score) => score.type === type)?.pendingWeightPercent ??
             idea.scores?.find((score) => score.type === type)?.weightPercent ??
-            20,
+            defaultWeights[type],
         ]),
       ) as Record<ScoreType, number>,
   )
@@ -315,10 +324,10 @@ export function DocumentModal({
   } catch {
     /* 표시할 링크 없음 */
   }
-  // 평가 직전 점수가 0이면 그 지표의 첫 평가 (상세 화면과 같은 규칙)
+  // 평가 직전 점수가 0에서 올랐으면 그 지표의 첫 평가 (상세 화면과 같은 규칙)
   const label = scoreLabels[evaluation.scoreType]
   const before = evaluation.scoreAfter - evaluation.difference
-  const firstEvaluation = Math.abs(before) < 0.005
+  const firstEvaluation = Math.abs(before) < 0.005 && Math.abs(evaluation.difference) >= 0.005
   // 종합 점수 기여 = 항목 변화량 × 당시 가중치 / 100
   const contribution = (evaluation.difference * evaluation.weightPercent) / 100
   const tone =

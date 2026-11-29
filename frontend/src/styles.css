@@ -916,6 +916,21 @@
   background: #ed6374;
   color: #fff;
 }
+.settings-dialog-actions button.save {
+  border-color: #6938ff;
+  background: #6938ff;
+  color: #fff;
+}
+.settings-dialog-input {
+  width: 100%;
+  min-height: 41px;
+  margin-top: 16px;
+  padding: 0 12px;
+  border: 1px solid #e8e1f8;
+  border-radius: 12px;
+  color: #090d3d;
+  font-size: 14px;
+}
 .settings-dialog-actions button:disabled {
   opacity: 0.55;
 }

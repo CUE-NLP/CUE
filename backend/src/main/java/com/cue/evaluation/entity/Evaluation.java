@@ -12,7 +12,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 하루 1회 AI 재평가 결과. 점수에 변화가 있을 때만 생성된다. */
+/** 하루 1회 AI 재평가 결과. 점수가 바뀌었거나 바뀐 자료로 근거가 새로 남을 때 생성된다. */
 @Entity
 @Table(name = "evaluations")
 @Getter

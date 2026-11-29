@@ -1,6 +1,6 @@
 import { tw } from './tailwindStyles'
 import { useEffect, useRef, useState } from 'react'
-import { getMe, logout, type User } from './api/auth'
+import { getMe, logout, updateNickname, type User } from './api/auth'
 import { authStore, ApiError } from './api/client'
 import {
   createIdea,
@@ -276,6 +276,15 @@ export default function App() {
       fail(cause)
     }
   }
+  // 실패는 설정 화면의 수정 창에 보여 주고, 로그인이 풀린 경우만 로그인 화면으로 보낸다
+  async function rename(nickname: string) {
+    try {
+      setUser(await updateNickname(nickname))
+    } catch (cause) {
+      if (cause instanceof ApiError && cause.status === 401) fail(cause)
+      throw cause
+    }
+  }
   async function signOut() {
     setBusy(true)
     try {
@@ -349,7 +358,13 @@ export default function App() {
           />
         )}
         {page === 'settings' && (
-          <SettingsPage user={user} go={navigate} logout={() => void signOut()} busy={busy} />
+          <SettingsPage
+            user={user}
+            go={navigate}
+            logout={() => void signOut()}
+            rename={rename}
+            busy={busy}
+          />
         )}
         {page === 'input' && (
           <InputPage

@@ -8,7 +8,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 
 /** 항목별 평가 이력 한 건: 변화량, 변경 후 점수, 당시 가중치(%), 근거 요약, 출처. */
-@Schema(description = "항목별 평가 이력 한 건 (점수가 바뀐 평가만 존재)")
+@Schema(description = "항목별 평가 이력 한 건 (점수가 바뀌었거나, 바뀐 자료로 근거가 새로 남은 평가. 뒤의 경우 변화량 0)")
 public record EvaluationResponse(
         @Schema(description = "평가 ID", example = "10") Long id,
         @Schema(description = "평가 항목", example = "MARKET_DEMAND") ScoreType scoreType,

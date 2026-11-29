@@ -98,7 +98,7 @@ class FullEvaluationEvidenceTest {
         var pipeline = new IdeaEvaluationPipeline(ideas, sources, new SourceCheckService(sources, clients),
                 recorder, new EvidenceEvaluator(gemini, new PromptLoader()),
                 mock(TrendEvaluator.class), mock(GlobalTrendService.class), new SourceExcerptService(clients, sourceProps),
-                gemini, tx, null, null, mock(EvaluationRepository.class), mock(EvaluationPolicy.class));
+                gemini, tx, null, null, mock(EvaluationRepository.class), mock(EvaluationPolicy.class), mock(com.cue.trend.repository.TrendItemRepository.class));
 
         pipeline.evaluate(ideaId);
         assertEquals(1, prompts.size());
@@ -121,20 +121,16 @@ class FullEvaluationEvidenceTest {
         assertTrue(reEvaluation.substring(removedAt).contains(first.url()));
         assertFalse(reEvaluation.contains(second.url()));
 
-        // 사용자 요청 재평가: 바뀐 것이 없어도 호출하고, 그대로인 자료를 함께 넘긴다
+        // 사용자 요청이어도 자료가 그대로면 AI를 부르지 않는다
         idea.completeTrendEvaluation(1L);
-        assertEquals(EvaluationRunResult.Status.EVALUATED, pipeline.evaluate(ideaId, true).status());
-        assertEquals(3, prompts.size());
-        String requested = prompts.getLast();
-        String kept = requested.substring(requested.lastIndexOf("[그대로인 자료]"), requested.lastIndexOf("[삭제된 자료]"));
-        assertTrue(kept.contains(replacement.url()));
-        assertTrue(kept.contains(second.url()));
+        assertEquals(EvaluationRunResult.Status.NO_CHANGE, pipeline.evaluate(ideaId, true).status());
+        assertEquals(2, prompts.size());
 
         // 모든 자료 조회가 실패하면 자료 없이 점수를 다시 매기지 않는다
         when(github.search("keyword")).thenThrow(new CustomException(ErrorCode.EXTERNAL_SERVER_ERROR));
         when(stack.search("keyword")).thenThrow(new CustomException(ErrorCode.EXTERNAL_SERVER_ERROR));
         assertEquals(ErrorCode.EXTERNAL_SERVER_ERROR,
                 assertThrows(CustomException.class, () -> pipeline.evaluate(ideaId, true)).getErrorCode());
-        assertEquals(3, prompts.size());
+        assertEquals(2, prompts.size());
     }
 }

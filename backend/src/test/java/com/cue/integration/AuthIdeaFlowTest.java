@@ -136,7 +136,7 @@ class AuthIdeaFlowTest {
                         .content("{\"weights\":{\"PROBLEM_IMPORTANCE\":30,\"MARKET_DEMAND\":25,\"MARKET_DIFFERENTIATION\":20,"
                                 + "\"TECH_FEASIBILITY\":15,\"TREND\":10}}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.data.scores[0].weightPercent").value(20))
+                .andExpect(jsonPath("$.data.scores[0].weightPercent").value(23))
                 .andExpect(jsonPath("$.data.scores[0].pendingWeightPercent").value(30));
 
         mvc.perform(patch("/api/ideas/" + id + "/weights").header("Authorization", token)
@@ -396,38 +396,38 @@ class AuthIdeaFlowTest {
                 new com.cue.evaluation.dto.ScoreChange(com.cue.score.entity.ScoreType.TECH_FEASIBILITY,
                         new java.math.BigDecimal("40"), "구현 가능", null)));
 
-        // 총점 = (80 + 40) * 0.2 = 24, 변화량 24
+        // 총점 = 80 * 0.23 + 40 * 0.22 = 27.2, 변화량 27.2
         mvc.perform(get("/api/ideas/" + id).header("Authorization", token))
-                .andExpect(jsonPath("$.data.totalScore").value(24.0))
-                .andExpect(jsonPath("$.data.lastDifference").value(24.0))
+                .andExpect(jsonPath("$.data.totalScore").value(27.2))
+                .andExpect(jsonPath("$.data.lastDifference").value(27.2))
                 .andExpect(jsonPath("$.data.hasNewChange").value(true));
 
         mvc.perform(get("/api/ideas/" + id + "/evaluations").header("Authorization", token))
                 .andExpect(jsonPath("$.data.items.length()").value(2))
                 .andExpect(jsonPath("$.data.count").value(2))
                 .andExpect(jsonPath("$.data.items[?(@.scoreType=='MARKET_DEMAND')].difference").value(80.0))
-                .andExpect(jsonPath("$.data.items[?(@.scoreType=='MARKET_DEMAND')].weightPercent").value(20))
+                .andExpect(jsonPath("$.data.items[?(@.scoreType=='MARKET_DEMAND')].weightPercent").value(23))
                 .andExpect(jsonPath("$.data.items[?(@.scoreType=='MARKET_DEMAND')].references[0].url")
                         .value("https://github.com/trending"));
 
         mvc.perform(get("/api/ideas/" + id + "/history").header("Authorization", token))
                 .andExpect(jsonPath("$.data.items.length()").value(1))
-                .andExpect(jsonPath("$.data.items[0].totalScore").value(24.0))
-                .andExpect(jsonPath("$.data.items[0].totalDifference").value(24.0));
+                .andExpect(jsonPath("$.data.items[0].totalScore").value(27.2))
+                .andExpect(jsonPath("$.data.items[0].totalDifference").value(27.2));
 
         mvc.perform(post("/api/ideas/" + id + "/check").header("Authorization", token))
                 .andExpect(jsonPath("$.data.hasNewChange").value(false));
 
-        // 두 번째 평가: 총점은 28로 오르지만 변화량은 4로 작다 (수요는 100점 상한)
+        // 두 번째 평가: 총점은 31.8로 오르지만 변화량은 4.6으로 작다 (수요는 100점 상한)
         evaluationService.recordChanges(id, java.util.List.of(
                 new com.cue.evaluation.dto.ScoreChange(com.cue.score.entity.ScoreType.MARKET_DEMAND,
                         new java.math.BigDecimal("20"), "수요가 더 커짐", null)));
         mvc.perform(get("/api/ideas/" + id + "/history").header("Authorization", token))
                 .andExpect(jsonPath("$.data.items.length()").value(2))
-                .andExpect(jsonPath("$.data.items[1].totalScore").value(28.0))
-                .andExpect(jsonPath("$.data.items[1].totalDifference").value(4.0));
+                .andExpect(jsonPath("$.data.items[1].totalScore").value(31.8))
+                .andExpect(jsonPath("$.data.items[1].totalDifference").value(4.6));
 
-        // 최근 상승 정렬은 변화량(20 > 4), 총점 정렬은 총점(28 > 20) 기준이다
+        // 최근 상승 정렬은 변화량(23 > 4.6), 총점 정렬은 총점(31.8 > 23) 기준이다
         long other = createIdea(token, FULL);
         evaluationService.recordChanges(other, java.util.List.of(
                 new com.cue.evaluation.dto.ScoreChange(com.cue.score.entity.ScoreType.MARKET_DEMAND,

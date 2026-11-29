@@ -46,7 +46,7 @@ class EvidenceEvaluatorTest {
 
     /** 새로 추가된 자료만 있는 재평가. */
     private List<ScoreChange> reEvaluate() {
-        return analyzer.reEvaluate(idea("55"), List.of(), List.of(CHANGED), List.of(), List.of());
+        return analyzer.reEvaluate(idea("55"), List.of(), List.of(CHANGED), List.of());
     }
 
     private void respond(String json) {
@@ -68,9 +68,8 @@ class EvidenceEvaluatorTest {
     }
 
     @Test
-    void 같은_점수와_알_수_없는_기준과_중복과_입력에_없는_URL은_버린다() {
-        respond("{\"changes\":[{\"type\":\"MARKET_DEMAND\",\"score\":55,\"evidenceSummary\":\"x\"},"
-                + "{\"type\":\"WHATEVER\",\"score\":3,\"evidenceSummary\":\"x\"},"
+    void 알_수_없는_기준과_중복과_입력에_없는_URL은_버린다() {
+        respond("{\"changes\":[{\"type\":\"WHATEVER\",\"score\":3,\"evidenceSummary\":\"x\"},"
                 + "{\"type\":\"PROBLEM_IMPORTANCE\",\"score\":54,\"evidenceSummary\":\"첫번째\",\"referenceUrls\":[\"https://evil.example\"]},"
                 + "{\"type\":\"PROBLEM_IMPORTANCE\",\"score\":59,\"evidenceSummary\":\"중복\"},"
                 + "{\"type\":\"MARKET_DIFFERENTIATION\",\"score\":\"abc\",\"evidenceSummary\":\"x\"}]}");
@@ -83,15 +82,26 @@ class EvidenceEvaluatorTest {
     }
 
     @Test
-    void 그대로인_자료도_넘기면_프롬프트에_넣고_근거_URL로_받는다() {
-        respond("{\"changes\":[{\"type\":\"MARKET_DEMAND\",\"score\":60,\"evidenceSummary\":\"a\",\"referenceUrls\":[\"https://github.com/a/b\"]}]}");
+    void 점수가_같아도_새_자료를_인용하면_근거로_남기고_인용하지_않으면_뺀다() {
+        respond("{\"changes\":[{\"type\":\"MARKET_DEMAND\",\"score\":55,\"evidenceSummary\":\"새 저장소가 수요를 확인해 줘요\",\"referenceUrls\":[\"https://github.com/a/b\"]},"
+                + "{\"type\":\"TECH_FEASIBILITY\",\"score\":50,\"evidenceSummary\":\"관련 없음\",\"referenceUrls\":[]}]}");
 
-        List<ScoreChange> changes = analyzer.reEvaluate(idea("55"), List.of(), List.of(), List.of(CHANGED), List.of());
+        List<ScoreChange> changes = reEvaluate();
 
-        ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
-        verify(gemini).generateJson(prompt.capture(), anyMap());
-        assertTrue(section(prompt.getValue(), "[그대로인 자료]", "[삭제된 자료]").contains("https://github.com/a/b"));
-        assertEquals("https://github.com/a/b", changes.get(0).references().get(0).url());
+        assertEquals(1, changes.size());
+        assertEquals(ScoreType.MARKET_DEMAND, changes.get(0).type());
+        assertEquals(0, changes.get(0).difference().signum());
+        assertTrue(changes.get(0).recordWhenSame());
+    }
+
+    @Test
+    void 삭제된_자료가_있으면_점수가_같고_새_자료_인용이_없어도_근거로_남긴다() {
+        respond("{\"changes\":[{\"type\":\"MARKET_DEMAND\",\"score\":55,\"evidenceSummary\":\"저장소가 사라졌지만 점수는 유지해요\",\"referenceUrls\":[]}]}");
+
+        List<ScoreChange> changes = analyzer.reEvaluate(idea("55"), List.of(), List.of(),
+                List.of(new EvaluatedItem("https://x.test/gone", "사라진 저장소")));
+
+        assertEquals(1, changes.size());
     }
 
     @Test
@@ -120,7 +130,7 @@ class EvidenceEvaluatorTest {
     }
 
     @Test
-    void 소수_점수는_정수로_반올림하고_현재_점수와_같아지면_버린다() {
+    void 소수_점수는_정수로_반올림하고_근거_없이_현재_점수와_같으면_버린다() {
         respond("{\"changes\":[{\"type\":\"MARKET_DEMAND\",\"score\":58.6,\"evidenceSummary\":\"a\"},"
                 + "{\"type\":\"PROBLEM_IMPORTANCE\",\"score\":50.4,\"evidenceSummary\":\"b\"}]}");
         List<ScoreChange> changes = reEvaluate();
@@ -129,18 +139,20 @@ class EvidenceEvaluatorTest {
     }
 
     @Test
-    void 초기_평가는_0에서_100_점수를_현재_점수와의_차이로_바꾼다() {
+    void 초기_평가는_0에서_100_점수를_현재_점수와의_차이로_바꾸고_같은_점수도_남긴다() {
         respond("{\"scores\":[{\"type\":\"PROBLEM_IMPORTANCE\",\"score\":72,\"evidenceSummary\":\"a\"},"
                 + "{\"type\":\"MARKET_DEMAND\",\"score\":55,\"evidenceSummary\":\"b\"},"
                 + "{\"type\":\"MARKET_DIFFERENTIATION\",\"score\":150,\"evidenceSummary\":\"c\"},"
                 + "{\"type\":\"TECH_FEASIBILITY\",\"score\":50,\"evidenceSummary\":\"d\"}]}");
         List<ScoreChange> changes = analyzer.initialEvaluate(idea("55"), List.of());
 
-        // 현재 점수 50/55/50/50 → 72(+22), 55(변화 없음 제외), 100으로 제한(+50), 50(제외)
-        assertEquals(2, changes.size());
+        // 현재 점수 50/55/50/50 → 72(+22), 55(0), 100으로 제한(+50), 50(0)
+        assertEquals(4, changes.size());
         assertEquals(new BigDecimal("22"), changes.get(0).difference());
-        assertEquals(ScoreType.MARKET_DIFFERENTIATION, changes.get(1).type());
-        assertEquals(new BigDecimal("50"), changes.get(1).difference());
+        assertEquals(0, changes.get(1).difference().signum());
+        assertEquals(ScoreType.MARKET_DIFFERENTIATION, changes.get(2).type());
+        assertEquals(new BigDecimal("50"), changes.get(2).difference());
+        assertTrue(changes.stream().allMatch(ScoreChange::recordWhenSame));
     }
 
     @Test
@@ -171,7 +183,7 @@ class EvidenceEvaluatorTest {
         respond("{\"changes\":[{\"type\":\"MARKET_DEMAND\",\"score\":53,\"evidenceSummary\":\"줄었다\","
                 + "\"referenceUrls\":[\"https://github.com/a/b\",\"https://x.test/gone\",\"https://x.test/kept\"]}]}");
 
-        List<ScoreChange> changes = analyzer.reEvaluate(idea("55"), List.of(past), List.of(CHANGED), List.of(),
+        List<ScoreChange> changes = analyzer.reEvaluate(idea("55"), List.of(past), List.of(CHANGED),
                 List.of(new EvaluatedItem("https://x.test/gone", "사라진 저장소")));
 
         ArgumentCaptor<String> prompt = ArgumentCaptor.forClass(String.class);
@@ -181,7 +193,7 @@ class EvidenceEvaluatorTest {
         assertTrue(history.contains("MARKET_DEMAND | 2026-11-01 | 변화 +60 → 60점 | 기존 저장소에서 수요가 확인돼요."));
         assertTrue(history.contains("- 근거 자료(삭제됨): 사라진 저장소 | https://x.test/gone"));
         assertTrue(history.contains("- 근거 자료: 남은 저장소 | https://x.test/kept"));
-        String added = section(text, "[새로 추가된 자료]", "[그대로인 자료]");
+        String added = section(text, "[새로 추가된 자료]", "[삭제된 자료]");
         assertTrue(added.contains("https://github.com/a/b"));
         assertFalse(added.contains("https://x.test/"));
         assertTrue(text.substring(text.lastIndexOf("[삭제된 자료]")).contains("사라진 저장소 | https://x.test/gone"));

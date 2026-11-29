@@ -11,19 +11,25 @@ import java.util.List;
  */
 @Schema(description = "평가 항목(5개). PROBLEM_IMPORTANCE=문제 중요성, MARKET_DEMAND=시장 수요, MARKET_DIFFERENTIATION=시장 차별성, TECH_FEASIBILITY=기술적 실현 가능성, TREND=트렌디함(글로벌 트렌드와의 접점)")
 public enum ScoreType {
-    PROBLEM_IMPORTANCE,
-    MARKET_DEMAND,
-    MARKET_DIFFERENTIATION,
-    TECH_FEASIBILITY,
+    PROBLEM_IMPORTANCE("0.230"),
+    MARKET_DEMAND("0.230"),
+    MARKET_DIFFERENTIATION("0.220"),
+    TECH_FEASIBILITY("0.220"),
     /** 트렌디함: 글로벌 트렌드(Hacker News·GitHub·Hugging Face 급상승)와 아이디어의 맞닿음. */
-    TREND;
+    TREND("0.100");
+
+    private final BigDecimal defaultWeight;
+
+    ScoreType(String defaultWeight) {
+        this.defaultWeight = new BigDecimal(defaultWeight);
+    }
 
     /** 키워드 근거 자료로 평가하는 기준(= TREND 제외 4개). */
     public static final List<ScoreType> EVIDENCE_TYPES =
             Arrays.stream(values()).filter(t -> t != TREND).toList();
 
-    /** 5개 기준 균등 가중치(20%, 합 100). */
+    /** 새 아이디어의 기본 가중치(합 1.000): 문제 중요성·시장 수요 23%, 차별성·실현 가능성 22%, 트렌디함 10%. */
     public BigDecimal defaultWeight() {
-        return new BigDecimal("0.200");
+        return defaultWeight;
     }
 }

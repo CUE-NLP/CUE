@@ -26,7 +26,7 @@ class DomainTest {
                 .filter(s -> s.getType() == ScoreType.TECH_FEASIBILITY)
                 .forEach(s -> s.applyDifference(new BigDecimal("20")));
         idea.recalculateTotal();
-        assertEquals(0, new BigDecimal("74.00").compareTo(idea.getTotalScore())); // (70*4+90)*0.2
+        assertEquals(0, new BigDecimal("74.40").compareTo(idea.getTotalScore())); // 70*(0.23+0.23+0.22+0.10) + 90*0.22
     }
 
     @Test
@@ -52,6 +52,13 @@ class DomainTest {
         assertEquals(ErrorCode.values().length, distinct);
     }
 
+    @Test
+    void 새_아이디어의_기본_가중치는_트렌디함_10이고_합이_100이다() {
+        Idea idea = new Idea(null, IdeaType.IT, "p", "t", "s", "e");
+        assertEquals(java.util.List.of(23, 23, 22, 22, 10),
+                idea.getScores().stream().map(s -> s.getWeight().movePointRight(2).intValueExact()).toList());
+    }
+
     private static Map<ScoreType, Integer> weights(int a, int b, int c, int d, int e) {
         return Map.of(ScoreType.PROBLEM_IMPORTANCE, a, ScoreType.MARKET_DEMAND, b,
                 ScoreType.MARKET_DIFFERENTIATION, c, ScoreType.TECH_FEASIBILITY, d, ScoreType.TREND, e);
@@ -69,7 +76,7 @@ class DomainTest {
 
         // 예약 직후: 현재 weight 그대로, pending에만 저장
         Score tech = idea.getScores().get(3);
-        assertEquals(0, new BigDecimal("0.200").compareTo(tech.getWeight()));
+        assertEquals(0, new BigDecimal("0.220").compareTo(tech.getWeight()));
         assertEquals(0, new BigDecimal("0.600").compareTo(tech.getPendingWeight()));
 
         idea.startNextTurn();

@@ -8,6 +8,9 @@ export async function login(email: string, password: string) {
   return tokens
 }
 export const getMe = () => request<User>('/api/users/me')
+// 이름(닉네임)만 바꿀 수 있다
+export const updateNickname = (nickname: string) =>
+  request<User>('/api/users/me', 'PATCH', { nickname })
 export async function logout() {
   const tokens = authStore.get()
   if (tokens) await request<void>('/api/auth/logout', 'POST', { refreshToken: tokens.refreshToken })
