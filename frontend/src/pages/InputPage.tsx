@@ -164,7 +164,8 @@ export default function InputPage({
         if (result.isFinal) final += `${result[0].transcript.trim()} `
         else partial += result[0].transcript
       }
-      if (final) setRaw((old) => `${old}${old && !old.endsWith(' ') ? ' ' : ''}${final}`)
+      if (final)
+        setRaw((old) => `${old}${old && !old.endsWith(' ') ? ' ' : ''}${final}`.slice(0, 10000))
       setInterim(partial)
     }
     instance.onerror = (event) =>
@@ -248,7 +249,7 @@ export default function InputPage({
           data-input-mode="keyboard"
           className={tw('idea-input')}
           aria-label="아이디어 내용"
-          maxLength={5000}
+          maxLength={10000}
           placeholder="혼자 외국어 회화를 연습할 때 대화 상대를 구하기 어려워요. AI 캐릭터와 실시간으로 대화하면서 부담 없이 연습할 수 있으면 좋겠어요."
           value={raw}
           onChange={(event) => setRaw(event.target.value)}

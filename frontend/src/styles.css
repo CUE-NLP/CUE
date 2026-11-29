@@ -229,29 +229,37 @@
 }
 .my-ideas-screen .my-ideas-filters {
   margin: 0;
-  flex: none;
+  min-width: 0;
+  flex: 0 1 auto;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.my-ideas-screen .my-ideas-filters::-webkit-scrollbar {
+  display: none;
 }
 .my-ideas-toolbar {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 5px;
-  margin: 12px 0 5px;
+  margin: 4px 0 5px;
 }
 .my-ideas-screen .my-ideas-filters {
-  gap: 4px;
+  gap: 2px;
 }
 .my-ideas-screen .my-ideas-filters button {
   display: inline-flex;
+  flex: none;
   align-items: center;
-  gap: 4px;
-  padding: 7px 9px;
-  font-size: 11px;
+  gap: 2px;
+  padding: 6px 4px;
+  font-size: 10px;
+  white-space: nowrap;
 }
 .my-ideas-filter-count {
   display: inline-grid;
-  min-width: 19px;
-  height: 19px;
+  min-width: 17px;
+  height: 17px;
   place-items: center;
   border-radius: 8px;
   background: #e6dcff;
@@ -314,6 +322,7 @@
 }
 .my-ideas-list-card {
   flex: none;
+  width: 100%;
   min-height: 88px;
   transition:
     transform 180ms ease,

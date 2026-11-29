@@ -6,6 +6,7 @@ import {
   type Evaluation,
   type Idea,
   type IdeaFields,
+  type StructureResult,
   type ScoreType,
 } from '../api/ideas'
 import {
@@ -301,6 +302,172 @@ export function EditModal({
         <Button
           disabled={busy || evaluating || !hasChange || changed.title === ''}
           onClick={() => save(changed)}
+        >
+          {busy ? '저장 중…' : '저장'}
+        </Button>
+      </div>
+    </Modal>
+  )
+}
+export function RawTextModal({
+  idea,
+  close,
+  save,
+  structure,
+  busy,
+  readOnly,
+}: {
+  idea: Idea
+  close: () => void
+  save: (changes: Partial<IdeaFields> & { rawText?: string }) => Promise<void>
+  structure: (text: string) => Promise<StructureResult>
+  busy: boolean
+  readOnly: boolean
+}) {
+  const [rawText, setRawText] = useState(idea.rawText ?? '')
+  const [draft, setDraft] = useState<IdeaFields | null>(null)
+  const [structuring, setStructuring] = useState(false)
+  const [message, setMessage] = useState('')
+  const changed = rawText !== (idea.rawText ?? '')
+  const overlong = draft && fieldLabels.some(({ key }) => draft[key].length > 5000)
+
+  async function reorganize() {
+    if (!rawText.trim()) return
+    setStructuring(true)
+    setMessage('')
+    try {
+      const result = await structure(rawText.trim())
+      setDraft({
+        title: result.title || idea.title || '',
+        target: result.target,
+        problem: result.problem,
+        solution: result.solution,
+        expectation: result.expectation,
+      })
+      setMessage(
+        'AI가 정리한 내용을 확인하고 필요한 부분을 고친 뒤 저장해 주세요. 각 항목은 최대 5000자예요.',
+      )
+    } catch (error) {
+      setMessage(
+        error instanceof Error
+          ? error.message
+          : '다시 정리하지 못했어요. 잠시 후 다시 시도해 주세요.',
+      )
+    } finally {
+      setStructuring(false)
+    }
+  }
+
+  async function submit() {
+    const changes: Partial<IdeaFields> & { rawText?: string } = {}
+    if (changed) changes.rawText = rawText
+    if (draft) {
+      if (draft.title !== (idea.title ?? '')) changes.title = draft.title
+      for (const { key } of fieldLabels) {
+        if (draft[key] !== (idea[key] ?? '')) changes[key] = draft[key]
+      }
+    }
+    try {
+      await save(changes)
+    } catch {
+      // App shows the API error and keeps the modal open.
+    }
+  }
+
+  return (
+    <Modal title="아이디어 원문" close={close} className={tw('edit-sheet')}>
+      <h2 className="font-bold">아이디어 원문</h2>
+      {idea.rawText && (
+        <p className="mt-1 text-xs font-semibold text-[#6938ff]">
+          최초 등록 {dateTimeText(idea.createdAt)}
+        </p>
+      )}
+      <p className={tw('subcopy')}>
+        원문만 수정하면 구조화 내용과 점수는 바뀌지 않아요. 다시 정리하면 아래 결과를 확인한 뒤 함께
+        저장할 수 있어요.
+      </p>
+      <div className={`${tw('edit-fields')} max-h-[55vh] space-y-3 overflow-y-auto`}>
+        <label className="block text-sm font-bold text-[#6938ff]">
+          <span className="sr-only">아이디어 원문</span>
+          <span aria-hidden="true" className="block text-right text-xs text-[#647096]">
+            {rawText.length}/10000
+          </span>
+          <textarea
+            aria-label="아이디어 원문"
+            readOnly={readOnly}
+            className="mt-2 min-h-40 w-full rounded-xl border border-[#c9b8ff] bg-white p-3 font-normal text-[#090d3d]"
+            maxLength={10000}
+            value={rawText}
+            onChange={(event) => {
+              setRawText(event.target.value)
+              setDraft(null)
+              setMessage('')
+            }}
+            placeholder="기록된 원문이 없어요. 이곳에 입력할 수 있어요."
+          />
+        </label>
+        <Button
+          secondary
+          disabled={busy || readOnly || structuring || !rawText.trim()}
+          onClick={() => void reorganize()}
+        >
+          {structuring ? '구조화 중…' : '구조화'}
+        </Button>
+        {draft && (
+          <div className="space-y-3">
+            <label className="block text-sm font-bold text-[#6938ff]">
+              제목
+              <input
+                className="mt-1 w-full rounded-xl border border-[#c9b8ff] p-2 font-normal text-[#090d3d]"
+                maxLength={IDEA_TITLE_MAX_LENGTH}
+                value={draft.title}
+                onChange={(event) => setDraft({ ...draft, title: event.target.value })}
+              />
+            </label>
+            {fieldLabels.map(({ key, label }) => (
+              <label key={key} className="block text-sm font-bold text-[#6938ff]">
+                {label}
+                <textarea
+                  className="mt-1 min-h-20 w-full rounded-xl border border-[#c9b8ff] p-2 font-normal text-[#090d3d]"
+                  maxLength={5000}
+                  value={draft[key]}
+                  onChange={(event) => setDraft({ ...draft, [key]: event.target.value })}
+                />
+              </label>
+            ))}
+            <p className="text-xs text-[#647096]">빈 구조화 항목이 있으면 보류 상태로 저장돼요.</p>
+          </div>
+        )}
+      </div>
+      {message && (
+        <p role="status" className="mt-2 text-xs text-[#5b4bb7]">
+          {message}
+        </p>
+      )}
+      {overlong && (
+        <p role="alert" className="mt-2 text-xs text-[#b0620c]">
+          5000자를 넘는 구조화 항목을 줄여 주세요.
+        </p>
+      )}
+      {readOnly && (
+        <p role="status" className="mt-2 text-xs text-[#647096]">
+          평가가 끝난 후 원문을 수정할 수 있어요.
+        </p>
+      )}
+      <div className={`${tw('sheet-actions')} grid grid-cols-2 gap-2`}>
+        <Button secondary disabled={busy || structuring} onClick={close}>
+          취소
+        </Button>
+        <Button
+          disabled={
+            busy ||
+            readOnly ||
+            structuring ||
+            Boolean(overlong) ||
+            (!changed && !draft) ||
+            draft?.title === ''
+          }
+          onClick={() => void submit()}
         >
           {busy ? '저장 중…' : '저장'}
         </Button>

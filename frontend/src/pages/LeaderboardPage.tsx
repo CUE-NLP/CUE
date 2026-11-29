@@ -75,8 +75,10 @@ export default function LeaderboardPage({
     [ideas, setIdeas] = useState<Idea[]>([]),
     [busy, setBusy] = useState(false),
     [newest, setNewest] = useState<string | undefined>(),
-    // 스파크라인용 총점 이력. 마지막 평가 시각이 같으면 다시 부르지 않는다
-    [histories, setHistories] = useState<Record<number, { at: string; totals: number[] }>>({}),
+    // 자료가 그대로인 평가에서는 lastEvaluatedAt이 유지되므로 확인 요청 회차도 캐시 키로 쓴다.
+    [histories, setHistories] = useState<
+      Record<number, { at: string; reload: number; totals: number[] }>
+    >({}),
     // "지금 확인": 요청 중(starting), 큐에 들어간 아이디어 id(checking), 결과 안내(checkNote)
     [starting, setStarting] = useState(false),
     [checking, setChecking] = useState<number[] | null>(null),
@@ -182,15 +184,27 @@ export default function LeaderboardPage({
     setStarting(true)
     runDemoEvaluation()
       .then(({ queued, skipped }) => {
-        // 이미 평가 중인 아이디어도 끝날 때까지 같이 기다린다 (대기열이 가득 찬 것은 제외)
+        // 이미 진행 중인 작업만 기다리고, 오늘 평가 완료/대기 시간 중인 아이디어는 건너뛴다.
         const ids = [
           ...queued,
-          ...skipped.filter((item) => item.reason !== 'QUEUE_FULL').map((item) => item.ideaId),
+          ...skipped
+            .filter((item) => item.reason === 'ALREADY_QUEUED' || item.reason === 'ALREADY_RUNNING')
+            .map((item) => item.ideaId),
         ]
+        const limited = skipped.filter((item) => item.reason === 'ALREADY_EVALUATED_TODAY').length
+        const cooling = skipped.filter((item) => item.reason === 'COOLDOWN').length
         if (!ids.length) {
-          setCheckNote('재평가할 아이디어가 없어요.')
+          setCheckNote(
+            limited || cooling
+              ? `오늘 이미 평가한 아이디어 ${limited}개, 재평가 대기 중 ${cooling}개를 건너뛰었어요.`
+              : '재평가할 아이디어가 없어요.',
+          )
           return
         }
+        if (limited || cooling)
+          setCheckNote(
+            `오늘 이미 평가한 아이디어 ${limited}개, 재평가 대기 중 ${cooling}개는 건너뛰었어요.`,
+          )
         setChecking(ids)
         setReload((count) => count + 1)
       })
@@ -211,7 +225,8 @@ export default function LeaderboardPage({
       (idea) =>
         idea.status === 'ACTIVE' &&
         idea.lastEvaluatedAt &&
-        histories[idea.id]?.at !== idea.lastEvaluatedAt,
+        idea.evaluationStatus === 'IDLE' &&
+        (histories[idea.id]?.at !== idea.lastEvaluatedAt || histories[idea.id]?.reload !== reload),
     )
     if (!targets.length) return
     Promise.all(
@@ -220,6 +235,7 @@ export default function LeaderboardPage({
           .then((result) => ({
             id: idea.id,
             at: idea.lastEvaluatedAt as string,
+            reload,
             totals: (result.items || []).map((item) => item.totalScore),
           }))
           // 스파크라인은 보조 정보라 실패해도 오류 안내 없이 그래프만 뺀다
@@ -230,7 +246,7 @@ export default function LeaderboardPage({
       setHistories((old) => {
         const next = { ...old }
         rows.forEach((row) => {
-          if (row) next[row.id] = { at: row.at, totals: row.totals }
+          if (row) next[row.id] = { at: row.at, reload: row.reload, totals: row.totals }
         })
         return next
       })
@@ -238,7 +254,7 @@ export default function LeaderboardPage({
     return () => {
       active = false
     }
-  }, [ideas])
+  }, [ideas, reload])
   const riseCount = ideas.filter(risen).length
   return (
     <section className={tw('home-screen')}>
@@ -335,8 +351,24 @@ export default function LeaderboardPage({
               const showDelta = !hold && evaluated(idea) && !firstEvaluation(idea)
               const difference = idea.lastDifference ?? 0
               return (
-                <button key={idea.id} className={tw('idea-tile')} onClick={() => open(idea)}>
-                  <span className={tw('rank')} aria-label={hold ? '보류' : `${index + 1}위`}>
+                <button
+                  key={idea.id}
+                  className={`${tw('idea-tile')} relative`}
+                  onClick={() => open(idea)}
+                >
+                  {idea.favorite && (
+                    <span
+                      className="absolute left-3 top-2 text-[18px] leading-none text-[#f5ba20]"
+                      role="img"
+                      aria-label="즐겨찾기"
+                    >
+                      ★
+                    </span>
+                  )}
+                  <span
+                    className={`${tw('rank')} ${idea.favorite ? 'pt-4' : ''}`}
+                    aria-label={hold ? '보류' : `${index + 1}위`}
+                  >
                     {hold ? (
                       <span className="text-[20px]">⏳</span>
                     ) : index < 3 ? (

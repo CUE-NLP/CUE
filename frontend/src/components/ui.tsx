@@ -148,26 +148,28 @@ export function Modal({
   children,
   close,
   className = '',
+  centered = false,
 }: {
   title: string
   children: ReactNode
   close: () => void
   className?: string
+  centered?: boolean
 }) {
   return (
     <div
-      className={tw('modal-backdrop')}
+      className={`${tw('modal-backdrop')} ${centered ? '!items-center !justify-center' : ''}`}
       onMouseDown={(event) => {
         if (event.target === event.currentTarget) close()
       }}
     >
       <section
-        className={tw(`bottom-sheet ${className}`)}
+        className={`${tw(`bottom-sheet ${className}`)} ${centered ? '!w-[min(88%,400px)] !max-h-[80%] !rounded-[22px] !p-6 !shadow-[0_18px_50px_#090d3d30]' : ''}`}
         role="dialog"
         aria-modal="true"
         aria-label={title}
       >
-        <div className={tw('sheet-handle')} />
+        {!centered && <div className={tw('sheet-handle')} />}
         <button type="button" className={tw('sheet-close')} onClick={close} aria-label="닫기">
           ×
         </button>
