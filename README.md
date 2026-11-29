@@ -44,9 +44,9 @@ React 화면은 `frontend/src/pages/`, 재사용 UI·모달은 `frontend/src/com
 3. **평가**: 5개 기준으로 점수화합니다.
    - **키워드 근거 자료**로 판단하는 4개: 문제 중요성 · 시장 수요 · 시장 차별성 · 기술적 실현 가능성
    - **글로벌 트렌드**로 판단하는 1개: **트렌디함(`TREND`)** — 아이디어와 무관하게 하루 1회 모은 Hacker News · GitHub · Hugging Face 급상승 자료를 아이디어에 대입해 판단
-4. **갱신(Idea Delta)**: 평가는 아이디어마다 **하루에 한 번**입니다(수동 요청과 새벽 평가를 합쳐 한 번. 내용·키워드를 수정했거나 평가가 실패한 경우는 같은 날 다시 가능. `EVALUATION_DAILY_LIMIT_ENABLED=false`로 끄면 아이디어별 대기 시간만 적용). 사용자가 요청한 평가는 바뀐 것이 없어도 점수를 다시 매깁니다. 매일(기본 03:00 KST) 두 갈래로 재평가합니다. 변화가 있을 때만 Gemini를 호출하고, 점수가 달라지면 변화량과 근거 요약(출처 URL 포함)을 저장
-   - **A. 키워드 근거 자료 → 4개 기준**: 외부 API에서 키워드 자료를 조회해 원문 발췌로 한 번 평가합니다. 첫 평가와 전체 재평가에서는 조회에 성공한 모든 소스의 상위 항목을 쓰고, 기준마다 실제 인용한 자료의 URL 배열을 받습니다. 재평가는 현재 점수와 기존 평가 내역을 넘겨 점수를 다시 매깁니다(변화 폭 제한 없음). 새벽 평가는 지난번에 반영한 항목과 URL로 비교해 추가·삭제가 있을 때만 새 항목·삭제 항목을 넣고 실행하며, 사용자 요청은 항상 실행하고 그대로인 항목도 함께 넣습니다.
-   - **B. 글로벌 트렌드 → TREND**: 하루 1회(아이디어 수와 무관) 키워드 없이 급상승 자료를 수집·요약 → 각 아이디어에 대입해 TREND 점수 갱신 (새벽 평가는 트렌드가 어제와 같으면 호출하지 않음)
+4. **갱신(Idea Delta)**: 평가는 아이디어마다 **하루에 한 번**입니다(수동 요청과 새벽 평가를 합쳐 한 번. 내용·키워드를 수정했거나 평가가 실패한 경우는 같은 날 다시 가능. `EVALUATION_DAILY_LIMIT_ENABLED=false`로 끄면 아이디어별 대기 시간만 적용). 매일(기본 03:00 KST) 또는 사용자 요청으로 두 갈래를 확인해, **자료가 바뀌었을 때만** AI가 평가합니다. 영향을 받는 항목은 점수가 같아도 그 시각의 근거 요약과 출처 URL을 저장하고, 영향이 없는 항목은 이전 근거를 유지합니다. 총점 이력은 점수가 그대로인 날도 날짜별로 남습니다(변화량 0).
+   - **A. 키워드 근거 자료 → 4개 기준**: 외부 API에서 키워드 자료를 조회해 원문 발췌로 한 번 평가합니다. 첫 평가와 전체 재평가에서는 조회에 성공한 모든 소스의 상위 항목을 쓰고, 기준마다 실제 인용한 자료의 URL 배열을 받습니다. 재평가는 지난번에 반영한 항목과 URL로 비교해 추가·삭제가 있을 때만 실행하며, 현재 점수와 기존 평가 내역, 새 항목, 삭제된 항목을 넣습니다. 근거 URL은 새 항목만 연결합니다.
+   - **B. 글로벌 트렌드 → TREND**: 하루 1회(아이디어 수와 무관) 키워드 없이 급상승 자료를 수집·요약 → 각 아이디어에 대입해 TREND 점수 갱신 (트렌드가 어제와 같으면 호출하지 않음)
 
 ## 저장소 구조
 
@@ -114,7 +114,7 @@ API 호출 (Authorization: Bearer {accessToken})
 
   - 인증이 필요 없는 API는 회원가입(`POST /api/users`)·로그인·재발급 세 개뿐이고, 나머지 `/api/**`(로그아웃 포함)는 모두 액세스 토큰이 필요합니다. 본인 소유가 아닌 아이디어는 `403 I002`, 없는 아이디어는 `404 I001`입니다. 이메일은 소문자로 정규화되므로 대소문자 구분 없이 가입·로그인합니다.
 - **에러 처리**: `code` 값으로 분기합니다. 토큰 만료는 `A004`입니다. 전체 목록은 [에러 코드](#에러-코드)를 참고하세요.
-- **5개 기준(`TREND` 추가) — 프론트 영향**: `scores`가 아이디어마다 **5행**(`PROBLEM_IMPORTANCE`·`MARKET_DEMAND`·`MARKET_DIFFERENTIATION`·`TECH_FEASIBILITY`·`TREND`)으로 내려오고 가중치 기본값은 각 20%입니다. 가중치 슬라이더를 4개 → 5개로 늘리고, `PATCH /api/ideas/{id}/weights` 요청에 `TREND`를 **반드시 포함**해야 합니다(5개 모두 필요, 합 100). 예전 4개짜리 요청은 `I003`으로 거절됩니다. `/evaluations`의 `scoreType`에도 `TREND`가 나옵니다.
+- **5개 기준(`TREND` 추가) — 프론트 영향**: `scores`가 아이디어마다 **5행**(`PROBLEM_IMPORTANCE`·`MARKET_DEMAND`·`MARKET_DIFFERENTIATION`·`TECH_FEASIBILITY`·`TREND`)으로 내려오고 가중치 기본값은 문제 중요성·시장 수요 23%, 시장 차별성·기술적 실현 가능성 22%, 트렌디함 10%입니다. 가중치 슬라이더를 4개 → 5개로 늘리고, `PATCH /api/ideas/{id}/weights` 요청에 `TREND`를 **반드시 포함**해야 합니다(5개 모두 필요, 합 100). 예전 4개짜리 요청은 `I003`으로 거절됩니다. `/evaluations`의 `scoreType`에도 `TREND`가 나옵니다.
 - **평가는 비동기입니다 (프론트 흐름)**: “확인하고 평가하기”로 아이디어를 저장한 뒤 서버가 `ACTIVE`를 반환하면 프론트는 `POST /api/ideas/{id}/evaluate`로 바로 평가를 요청합니다(`202`). `HOLD`면 저장만 합니다. 프론트는 평가 대기·진행 중 `GET /api/ideas/{id}`로 상태를 조회하고, 실패 시 `lastEvaluationErrorCode`로 안내합니다. 평가 중에는 수정할 수 없으며(`I005`), 가중치 예약(`/weights`)과 확인 처리(`/check`)는 가능합니다. 서버 자동 평가를 켠 경우(`EVALUATION_AUTO_ON_SAVE=true`)에도 제목만 수정하면 평가 요청이 발생하지 않습니다.
   - `evaluationStatus`: `IDLE`(대기·완료) → `QUEUED`(대기열) → `RUNNING`(평가 중) → `IDLE`(완료, 점수·`hasNewChange` 갱신) 또는 `FAILED`(`lastEvaluationErrorCode`에 `G002` 등). `FAILED`는 다시 요청하면 재시도됩니다. 보류(HOLD) 아이디어와 평가 전 상태는 `IDLE`입니다.
   - 서버는 평가를 한 번에 하나씩만 돌리므로 대기열이 길면 `QUEUED`가 오래 갈 수 있고(수 분), 대기열이 가득 차면 요청이 `E004`로 거절됩니다. 서버 재시작으로 중단된 평가는 `FAILED`(`E005`)가 됩니다.
@@ -235,6 +235,7 @@ cd backend && ./gradlew test
 | POST | `/api/auth/refresh` | ✕ | 리프레시 토큰으로 재발급 (회전: 사용한 토큰은 폐기, 바디 `refreshToken`) |
 | POST | `/api/auth/logout` | ✓ | 로그아웃 — 바디 `refreshToken` 폐기 (현재 기기만, 멱등). 액세스 토큰은 만료까지 유효 |
 | GET | `/api/users/me` | ✓ | 내 정보 |
+| PATCH | `/api/users/me` | ✓ | 이름(닉네임)만 수정 `{"nickname": "새 이름"}` (1~50자). 이메일·비밀번호는 바꿀 수 없음 |
 | POST | `/api/ideas/structure` | ✓ | 원문(`text`, 최대 10000자)의 미리보기(긴 원문은 수십 초 걸릴 수 있음). `title`(최대 60자), `target`·`problem`·`solution`·`expectation`, `complete`, `missingFields`, `itCategory`·`keywords`를 반환. 네 항목을 그대로 저장하면 서버가 종류·키워드를 재사용. 쿨다운 `I006`, AI 바쁨 `E006`, Gemini 불가 `E001`, 응답 해석 불가 `E002` |
 | POST | `/api/ideas` | ✓ | 구조화된 아이디어와 선택 필드 `title`(최대 60자) 저장. 네 항목이 모두 채워지면 `ACTIVE`, 비면 `HOLD`. 선택 필드 `keywords`(최대 2개)를 보내면 AI 키워드 추출 대신 사용 |
 | GET | `/api/ideas` | ✓ | 저장된 `title`을 포함한 리더보드 목록(`data.items`). `status=ACTIVE`(기본)/`HOLD`(보류 탭), `sort`는 하나만: `TOTAL`(기본, 총점순)/`LATEST`(최신 등록순)/`RECENT_RISE`(점수 변화량 높은 순). `favorite=true`면 즐겨찾기만. 목록의 `rawText`는 null |
@@ -242,10 +243,10 @@ cd backend && ./gradlew test
 | PATCH | `/api/ideas/{id}` | ✓ | 제목이나 원문(`rawText`, 최대 10000자, `""`=삭제)만 수정하면 AI 호출·소스 재등록·재평가가 발생하지 않음(다시 구조화하려면 `/structure`를 직접 호출). 네 항목·검색 키워드 변경은 기존 평가 규칙 적용. `keywords`: 생략=유지, `[]`=AI 재추출, 1~2개=교체. 평가 대기·진행 중이면 `409 I005` |
 | DELETE | `/api/ideas/{id}` | ✓ | 아이디어와 점수·평가 이력·근거·총점 이력·수집 설정을 영구 삭제(응답 `data` null). 본인만(`I002`), 없거나 이미 삭제했으면 `I001`, 평가가 대기·진행 중이면 `I005`(409). 글로벌 트렌드는 남음 |
 | POST | `/api/ideas/{id}/check` | ✓ | 최신 점수 확인 처리 ("새로운 변화" 알림 해제) |
-| GET | `/api/ideas/{id}/history` | ✓ | 총점 이력 (점수 이력 차트용, 오래된 순, 목록 응답 `data.items`) |
+| GET | `/api/ideas/{id}/history` | ✓ | 총점 이력 (점수 이력 차트용, 오래된 순, 목록 응답 `data.items`). 점수가 그대로인 평가일도 `totalDifference: 0`으로 하루 한 건 |
 | GET | `/api/ideas/{id}/evaluations` | ✓ | 항목별 평가 이력 (변화량 · 근거 요약 · 출처 URL, 최신순, 목록 응답 `data.items`) |
 | POST | `/api/demo/evaluations/run` | ✓ | **시연용** "지금 조회·평가"(`DEMO_API_ENABLED=true`일 때만, 아니면 `D001` 403). 선택 본문 `{"force": boolean}`(기본 false). 글로벌 트렌드 수집(오늘 것이 없을 때)과 **호출한 사용자의 ACTIVE 아이디어 전부**를 평가 큐에 넣고 즉시 `202`. 응답 `data`: `queued`(큐에 넣은 아이디어 id), `skipped`(`[{ideaId, reason}]`, reason은 `ALREADY_QUEUED`/`ALREADY_RUNNING`/`ALREADY_EVALUATED_TODAY`/`COOLDOWN`/`QUEUE_FULL`), `trendRefreshed`(트렌드 수집 작업을 큐에 넣었는지). 보류·다른 사용자 아이디어는 건드리지 않음. 오늘 이미 평가한 아이디어는 건너뜀. `force=true`면 아직 평가하지 않은 아이디어의 자료 전부를 새 자료로 읽고 평가함(수동 평가와 같은 제한 적용). Gemini 불가 `E001`, 쿨다운 `D002`, 큐 가득 `E004`. 진행은 `GET /api/ideas/{id}`의 `evaluationStatus` 폴링 |
-| POST | `/api/ideas/{id}/evaluate` | ✓ | 평가를 **비동기로** 요청 — 즉시 **`202 Accepted`**(본문 `code`는 다른 성공 응답처럼 `"200"`). 응답 `data`: `status`(`QUEUED` 방금 큐에 넣음 / `RUNNING` 이미 진행 중이라 그대로 둠 — 중복 요청은 에러 없이 멱등), `idea`. 본인 아이디어만(`I002`), 보류 `I004`, 오늘 이미 평가함 `E007`(하루 제한을 끈 경우 대기 시간 중 `E008`), Gemini 불가 `E001`, 대기열 가득 `E004`는 요청 시점에 바로 반환. 수정하지 않아도 다시 평가하며 점수를 0~100에서 다시 매김. 결과는 `GET /api/ideas/{id}`의 `evaluationStatus`를 폴링해 확인 |
+| POST | `/api/ideas/{id}/evaluate` | ✓ | 평가를 **비동기로** 요청 — 즉시 **`202 Accepted`**(본문 `code`는 다른 성공 응답처럼 `"200"`). 응답 `data`: `status`(`QUEUED` 방금 큐에 넣음 / `RUNNING` 이미 진행 중이라 그대로 둠 — 중복 요청은 에러 없이 멱등), `idea`. 본인 아이디어만(`I002`), 보류 `I004`, 오늘 이미 평가함 `E007`(하루 제한을 끈 경우 대기 시간 중 `E008`), Gemini 불가 `E001`, 대기열 가득 `E004`는 요청 시점에 바로 반환. 수정하지 않아도 요청할 수 있으며, 자료가 바뀌었을 때만 AI가 평가함(그대로면 점수 유지, 이력만 남김). 결과는 `GET /api/ideas/{id}`의 `evaluationStatus`를 폴링해 확인 |
 | PATCH | `/api/ideas/{id}/favorite` | ✓ | 즐겨찾기 변경 `{"favorite": true|false}` (기본 false, 평가 중에도 가능) |
 | PATCH | `/api/ideas/{id}/weights` | ✓ | 항목별 가중치(%) 변경 예약 — **5개 항목(TREND 포함) 모두**, 합 100, **다음 평가 턴부터 적용** |
 
@@ -276,7 +277,7 @@ POST /api/ideas
 
 ### 가중치
 
-- 평가 항목 5개(문제 중요성 · 시장 수요 · 시장 차별성 · 기술적 실현 가능성 · 트렌디함)의 가중치는 아이디어별로 조절하며, 합이 **100%** 여야 합니다. 기본값은 각 20%입니다.
+- 평가 항목 5개(문제 중요성 · 시장 수요 · 시장 차별성 · 기술적 실현 가능성 · 트렌디함)의 가중치는 아이디어별로 조절하며, 합이 **100%** 여야 합니다. 새 아이디어의 기본값은 문제 중요성 23% · 시장 수요 23% · 시장 차별성 22% · 기술적 실현 가능성 22% · 트렌디함 10%입니다.
 - 변경하면 `pendingWeightPercent`에 예약되고, 현재 점수·순위에는 바로 반영되지 않습니다. 다음 평가 턴 시작 시(`Idea.startNextTurn()`) 적용되고 총점이 다시 계산됩니다.
 
 ```json

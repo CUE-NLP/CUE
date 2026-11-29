@@ -10,7 +10,7 @@ CUE는 아이디어를 기록·구조화하고, 외부 자료의 변화를 근�
 1. 기록: 텍스트·음성 입력. **음성 인식(STT)은 프론트에서 처리**하고 서버는 텍스트만 받는다.
 2. 구조화: 프론트가 원문을 `POST /api/ideas/structure`로 보내면 **서버가** AI로 타깃·문제·해결·기대효과로 정리해 돌려주고(저장 안 함, 아래 "구조화 API와 AI 레인"), 사용자가 검증·수정한 뒤 `POST /api/ideas`로 **저장**한다. (원문은 조회·수정용으로만 `ideas.raw_text`에 저장하고 평가·키워드 추출에는 쓰지 않는다. 입력 방식은 저장하지 않는다.) 서버는 등록 시 4개 항목이 모두 채워졌는지 보고 `ACTIVE`/`HOLD`를 정한다. `ACTIVE`일 때만 AI로 아이디어 종류·검색 키워드를 추출한다.
 3. 평가: 5개 기준으로 점수화. 키워드 근거 자료로 4개(문제 중요성, 시장 수요, 시장 차별성, 기술적 실현 가능성), 글로벌 트렌드로 1개(트렌디함 `TREND`).
-4. 갱신(Idea Delta): 하루 1회(기본 03:00 Asia/Seoul, 사용자 요청도 가능) AI가 재평가 → **점수에 변화가 있을 때만** 항목별 변화량·근거 요약·출처 URL·평가 시각을 저장한다 (변화가 없으면 행도 날짜도 남기지 않는다). 다음 날 이전 점수에 변화량을 반영해 보여주고 변화량은 점수 옆에 작게 표시한다.
+4. 갱신(Idea Delta): 하루 1회(기본 03:00 Asia/Seoul, 사용자 요청도 가능) AI가 재평가 → **자료가 바뀌었을 때만** AI가 평가하고, 영향을 받는 항목은 점수가 같아도 변화량·근거 요약·출처 URL·평가 시각을 저장한다. **총점 이력은 점수가 같아도 날짜별로 남긴다**(변화량 0). 다음 날 이전 점수에 변화량을 반영해 보여주고 변화량은 점수 옆에 작게 표시한다.
 
 ## 기술 스택 (backend)
 - Java 21 (이 머신의 JDK 21 사용, Java 25 아님), Spring Boot 4.0.9, Gradle(Kotlin DSL) 9.1
@@ -48,10 +48,10 @@ trend/        entity (Trend, TrendItem) / repository / service (GlobalTrendServi
 ERD 관계: users 1:N ideas, ideas 1:N scores, ideas 1:N sources, ideas 1:N idea_score_histories, scores 1:N evaluations, trends 1:N trend_items, trends 0..1:N evaluations(TREND 평가만 연결), trends 0..1:N ideas(`last_trend_id`), evaluations 1:N evaluation_references, evaluations 0..1:N sources.
 - `ideas`: `type`(대분류 `IdeaType`, 현재 `IT` 하나뿐이며 IT 고정 — IT 외 분야는 나중에 `IdeaType`을 확장), `it_category`(IT 세부 종류 `ItCategory`, varchar30 NOT NULL, 기본 `DEV_TOOLS_INFRA`; 검색 API 조합을 결정, `ItCategory.searchProviders()`), `status`(`ACTIVE`/`HOLD`), `keywords`(TEXT, 줄바꿈 구분, 최대 2개)·`keyword_origin`(`USER`/`AI`, varchar20; 키워드가 없으면 둘 다 null), 구조화 4항목(`problem/target/solution/expectation`, **nullable** — 비면 HOLD), `total_score`, `last_difference`(최근 평가의 총점 변화량), `last_evaluated_at`, `last_checked_at`(사용자가 확인한 시각), `needs_full_evaluation`(전체 평가 필요 플래그, 아래 "일일 재평가" 참고), `evaluation_status`(IDLE/QUEUED/RUNNING/FAILED)·`evaluation_started_at`·`evaluation_finished_at`·`last_evaluation_error_code`(비동기 평가 상태, 아래 "비동기 평가 실행"), `last_trend_id`(TREND를 마지막으로 평가한 글로벌 트렌드 `trends.id`. null이면 TREND 첫 평가 전이고, 내용·키워드가 바뀐 수정에서도 null로 돌아가 첫 평가부터 다시 한다. 같은 트렌드면 TREND 평가를 다시 하지 않는 근거).
   `raw_text`(원문, nullable, API 최대 10000자), `favorite`(기본 false), `evaluation_completed_at`(AI 평가를 마지막으로 끝까지 마친 시각, 재평가 대기 시간의 기준).
-- `scores`: 아이디어당 **5행**(`ScoreType`: 근거 4개 + `TREND`, 기본 가중치 각 0.200), `(idea_id, type)` 유니크. `weight`는 0~1 비율(DECIMAL 4,3), `pending_weight`는 변경 예약.
-- `evaluations`: **항목(score) 단위** 평가 이력. 점수가 바뀔 때만 생성. `difference`(변화량), `score_after`(변경 후 점수), `weight`(평가 당시 가중치), `evidence_summary`(근거 요약), `created_at`(재평가 날짜), nullable `trend_id`(TREND 평가가 근거로 쓴 그날의 글로벌 트렌드, `trends`. 키워드 근거 4개 기준 평가는 항상 null).
+- `scores`: 아이디어당 **5행**(`ScoreType`: 근거 4개 + `TREND`, 기본 가중치 0.230·0.230·0.220·0.220·TREND 0.100), `(idea_id, type)` 유니크. `weight`는 0~1 비율(DECIMAL 4,3), `pending_weight`는 변경 예약.
+- `evaluations`: **항목(score) 단위** 평가 이력. 점수가 바뀌었거나 바뀐 자료로 근거가 새로 남을 때 생성. `difference`(변화량), `score_after`(변경 후 점수), `weight`(평가 당시 가중치), `evidence_summary`(근거 요약), `created_at`(재평가 날짜), nullable `trend_id`(TREND 평가가 근거로 쓴 그날의 글로벌 트렌드, `trends`. 키워드 근거 4개 기준 평가는 항상 null).
 - `evaluation_references`: 평가 근거 출처 URL (평가 1 : N).
-- `idea_score_histories`: 평가 시점의 **총점 스냅샷**(`total_score`, `total_difference`, `evaluated_at`). 점수 이력 차트용. 가중치가 바뀌어도 당시 총점을 보존하려고 변화량 누적 대신 스냅샷으로 저장한다.
+- `idea_score_histories`: 평가 시점의 **총점 스냅샷**(`total_score`, `total_difference`, `evaluated_at`). 점수 이력 차트용. 가중치가 바뀌어도 당시 총점을 보존하려고 변화량 누적 대신 스냅샷으로 저장한다. 평가 근거가 남는 시점은 같은 시각의 이력이 함께 생긴다. 새 근거가 없는 날은 `EvaluationRecorder.recordUnchangedDay`가 변화량 0으로 하루 한 건 남긴다(바뀐 것이 없거나 AI가 영향 없다고 한 경우. 첫 평가 전, 평가 실패, 모든 source 조회 실패는 남기지 않는다). `ideas.last_evaluated_at`·`last_difference`는 마지막으로 점수가 바뀐 평가 그대로라 알림·최근 상승순에는 영향이 없다.
 - `sources`: 아이디어별 수집 설정(provider × keyword) + `content_hash`로 변경 감지 + `checked_at`(수집 확인 시각) + `evaluated_items`(점수에 반영한 항목의 url·title JSON). 항목·소스 요약은 저장하지 않는다(근거 자료는 AI 요약 없이 원문 발췌를 평가에 직접 넣는다).
 - `trends`: **글로벌 트렌드 1행/일**(아이디어·키워드와 무관). `summary`(최종 요약), `providers`(쉼표 목록), `content_hash`(상위 항목 제목·URL의 `SourceHasher` 해시), `created_at`. 상위 항목이 어제와 같으면 새 행을 만들지 않고 기존 행을 쓴다. `trend_items`: 상위 항목과 항목 요약(원문 저장 안 함, 같은 URL은 `summary-reuse-days` 안이면 재사용).
 - 외부 API는 6종(`ApiProvider`): 키워드 근거용 검색 조합은 IT 세부 종류(`ItCategory`)가 정하고, 글로벌 트렌드용 고정 3개는 `ApiProvider.TREND_PROVIDERS` = Hacker News · GitHub · Hugging Face(Semantic Scholar 제외).
@@ -124,7 +124,7 @@ ERD 관계: users 1:N ideas, ideas 1:N scores, ideas 1:N sources, ideas 1:N idea
 ### 점수·가중치
 - 총점 `Idea.totalScore` = Σ(항목 점수 × 가중치), 소수 2자리. `Idea.recalculateTotal()`.
 - 점수 갱신: `Score.applyDifference(diff)` — 0~100으로 제한.
-- 가중치는 **아이디어별**, 항목별 퍼센트 정수, **합이 정확히 100**. 기본 20/20/20/20/20 (5개 기준: 근거 4개 + TREND). `PATCH /weights`는 **5개 모두** 필요하고(4개짜리 예전 요청은 `I003`), 프론트 슬라이더도 5개다.
+- 가중치는 **아이디어별**, 항목별 퍼센트 정수, **합이 정확히 100**. 기본 23/23/22/22/10 (문제 중요성·시장 수요·차별성·실현 가능성·TREND, `ScoreType.defaultWeight()`). 기본값을 바꿔도 이미 만든 아이디어의 가중치는 그대로다. `PATCH /weights`는 **5개 모두** 필요하고(4개짜리 예전 요청은 `I003`), 프론트 슬라이더도 5개다.
 - 가중치 변경(`PATCH /api/ideas/{id}/weights`)은 즉시 적용하지 않고 `pending_weight`에 **예약**한다. 다음 평가 턴 시작 시 `Idea.startNextTurn()`이 적용하고 총점을 재계산한다. API 응답은 `weightPercent`(현재)와 `pendingWeightPercent`(예약).
 - 점수는 하루치만 반영한다: 최신 점수 = 이전 점수 + 변화량. 변화량이 없으면 `evaluations` 행도, 날짜(`last_evaluated_at`)도 만들지 않는다.
 - 평가 저장은 `EvaluationRecorder.recordChanges(ideaId, changes)` 하나로 한다: 항목별 `Evaluation`(+출처) 저장 → 총점 재계산 → `Idea.lastDifference/lastEvaluatedAt` 갱신 → `IdeaScoreHistory` 스냅샷. 0~100 제한 때문에 실제로 안 바뀐 항목은 건너뛴다. `HOLD` 아이디어는 `I004`.
@@ -157,23 +157,22 @@ ERD 관계: users 1:N ideas, ideas 1:N scores, ideas 1:N sources, ideas 1:N idea
 - AI 키워드 프롬프트 규칙: 영어 검색어 1~2개, 각 1~3단어, 아이디어 전체를 대표(한 항목에 치우치지 않음), 너무 일반적이지 않게. 한글이 섞여 오면 경고 로그만 남기고 그대로 쓴다.
 ### 일일 재평가 (`evaluation`)
 - **진입점**: 스케줄러 `EvaluationScheduler`(`@Scheduled`, 기본 `0 0 3 * * *` Asia/Seoul) → `DailyEvaluationBatch.runAll()` → ACTIVE 아이디어 id마다 `EvaluationQueueService.executeBatch(id)` → `IdeaEvaluationPipeline.evaluate(id)`. 수동 `POST /api/ideas/{id}/evaluate`와 저장 직후 자동 평가는 `EvaluationQueueService.submit`으로 큐에 넣어 같은 평가 실행을 탄다. HOLD는 대상에서 제외(수동은 `I004`).
-- **사용자 요청과 일일 배치**: 수동·자동·시연은 `evaluate(id, true)`, 배치는 `evaluate(id, false)`. 사용자 요청은 두 갈래의 첫 평가를 마친 아이디어라면 자료·트렌드가 그대로여도 A·B를 모두 다시 실행한다. 배치는 바뀐 것이 있을 때만 실행한다. 재평가에서 모든 source 조회가 실패하면 자료 없이 점수를 매기지 않고 `G002`(원인 `ALL_SOURCES_FAILED`)다.
-- **하루 한 번** (`EvaluationPolicy`, `cue.evaluation.daily-limit-enabled` 기본 true): 평가는 아이디어마다 날짜(서버 기준 `LocalDate`)당 한 번이다. **AI 평가를 끝까지 마쳤을 때만**(점수가 안 바뀌어도) `ideas.evaluated_on`·`evaluation_completed_at`을 남긴다. 바뀐 것이 없어 AI를 부르지 않은 배치는 남기지 않아, 그날 사용자가 요청할 수 있다. 새벽 배치가 AI로 평가했으면 그날의 한 번을 쓴 것이다. 같은 날 다시 오면 수동 요청은 `E007`, 파이프라인은 자료 조회·가중치 적용 없이 `NO_CHANGE`다. 설정을 끄면 대신 `cue.evaluation.manual-cooldown-seconds`(기본 600) 안의 사용자 요청을 `E008`로 거절한다(시연은 `COOLDOWN`으로 건너뜀). 예외: ① 내용·키워드가 바뀌어 `needs_full_evaluation`이 켜지면 같은 날에도 전체 평가를 한다 ② 실패한 평가(A·B 중 하나라도)는 기록하지 않아 다시 요청할 수 있다 ③ 첫 TREND 평가 전인데 그날 트렌드를 만들지 못했으면 기록하지 않는다.
+- **자료가 바뀌었을 때만 평가**: 수동·자동·시연(`evaluate(id, true)`)과 배치(`evaluate(id, false)`)의 평가 조건은 같다. A는 추가·삭제된 항목이 있을 때, B는 새 트렌드가 있을 때만 AI를 부른다(첫·전체 평가 제외). 영향을 받는 항목은 점수가 같아도 근거를 남기고(`ScoreChange.recordWhenSame`), 점수가 같으면 `last_evaluated_at`·`last_difference`·새 변화 알림은 그대로다. 사용자 요청은 바뀐 것이 없어도 그날의 평가로 마치며, 모든 source 조회가 실패하면 `G002`(원인 `ALL_SOURCES_FAILED`)다.
+- **하루 한 번** (`EvaluationPolicy`, `cue.evaluation.daily-limit-enabled` 기본 true): 평가는 아이디어마다 날짜(서버 기준 `LocalDate`)당 한 번이다. AI 평가를 끝까지 마쳤거나 **사용자 요청으로 확인했는데 바뀐 것이 없을 때** `ideas.evaluated_on`·`evaluation_completed_at`을 남긴다. 바뀐 것이 없던 배치는 남기지 않아 그날 사용자가 한 번 요청할 수 있다. 새벽 배치가 AI로 평가했으면 그날의 한 번을 쓴 것이다. 같은 날 다시 오면 수동 요청은 `E007`, 파이프라인은 자료 조회·가중치 적용 없이 `NO_CHANGE`다. 설정을 끄면 대신 `cue.evaluation.manual-cooldown-seconds`(기본 600) 안의 사용자 요청을 `E008`로 거절한다(시연은 `COOLDOWN`으로 건너뜀).
 - **아이디어 단위 격리**: 배치는 아이디어마다 try/catch로 로그만 남기고 계속한다. 외부 HTTP·Gemini 호출 동안 DB 트랜잭션을 잡지 않으려고 `IdeaEvaluationPipeline`는 `@Transactional`을 쓰지 않고 `TransactionTemplate`/`EvaluationRecorder`의 짧은 트랜잭션으로 저장한다. 아이디어 사이에는 `cue.evaluation.delay-ms`(기본 15초)만큼 쉰다(Gemini를 쓰지 않은 `NO_CHANGE`는 쉬지 않음). Gemini 호출 수는 아래 "호출량" 참고.
 - **외부 API 한도**: 발췌용 원문은 `SourceExcerptService`가 24시간 메모리 캐시에 두어 반복 평가가 같은 원문을 다시 읽지 않는다. 그래도 처음 읽는 아이디어는 GitHub README 최대 10회(익명 시간당 60회), Stack Exchange 최대 22회(키 없이 하루 300회)를 쓴다. 한도를 넘으면 항목은 API 설명만 남거나 source가 실패한 채 평가가 진행되므로 운영에서는 `GITHUB_TOKEN`·`STACK_EXCHANGE_KEY`를 설정한다.
 - **호출량과 무료 티어 대응** — 무료 티어의 병목은 토큰(분당 250K)이 아니라 **요청 수**(Flash-Lite 분당 15회·일일 500회)다. 그래서 **키워드 근거 자료는 AI로 요약하지 않는다**: `SourceExcerptService`가 API 설명 + 원문 앞부분(`TextExcerpt`가 마크다운·HTML·배지·언어 목록을 걷어 냄, 항목당 `SOURCE_EXCERPT_CHARS` 기본 800자)을 만들어 평가 프롬프트에 직접 넣고, 아이디어 하나를 **평가 호출 1회**로 끝낸다(발췌는 저장하지 않는다). 글로벌 트렌드만 provider 항목을 **한 번의 일괄 호출**로 요약한다.
   - **B. 글로벌 트렌드(하루 1회 고정, 아이디어 수와 무관)**: 모든 provider의 항목을 **한 번의 일괄 요약**(`trend-item-summary-batch`) + 항목 요약 줄들로 **최종 요약 1회**(`global-trend-summary`) = **2회/일**(해시가 같으면 0회, 이전 요약을 전부 재사용하면 최종 요약 1회만). 예전의 provider별 요약 단계는 어디에도 쓰이지 않아 없앴다(`trend_sources` 제거). `TREND_TOP_N`은 호출 수가 아니라 일괄 호출의 입력 크기에만 영향을 준다.
   - **TREND 평가(아이디어당)**: 첫 평가는 바로 1회. 재평가는 **하루에 한 번**, 트렌드가 갱신돼 **새 트렌드 행이 만들어졌을 때만** 1회 — 상위 항목이 어제와 같으면 기존 트렌드 행을 그대로 써서 호출이 없다. `TREND_MIN_REEVAL_DAYS`(기본 1)는 마지막 TREND 평가에 쓴 트렌드와 최소 이만큼 떨어진 날짜의 트렌드여야 한다는 하한이다(같은 날 시연 `force` 등으로 만든 새 트렌드는 건너뜀, 0이면 평가). 간격 안이면 호출도 완료 표시(`last_trend_id`)도 하지 않는다.
-  - **A. 키워드 근거(아이디어당)**: 아이디어 세부 종류가 정하는 **provider 3개** × 키워드 **최대 2개** = **source 최대 6개**(조합은 PR #4의 세부 종류 enum이 결정: AI_ML = Hugging Face·Semantic Scholar·GitHub, DEV_TOOLS_INFRA = GitHub·Stack Exchange·Hacker News, WEB_APP_SERVICE = Hacker News·Stack Exchange·Wikipedia Pageviews, DATA_ANALYTICS = GitHub·Hugging Face·Semantic Scholar). 전체 평가는 성공한 모든 조회 결과로, 재평가는 현재 점수 + 기존 평가 내역 + 추가·삭제된 항목(사용자 요청은 그대로인 항목도)으로 **1회** 평가한다(source 요약 호출 없음). 배치는 추가·삭제 항목도 전체 평가 플래그도 없으면 0회.
+  - **A. 키워드 근거(아이디어당)**: 아이디어 세부 종류가 정하는 **provider 3개** × 키워드 **최대 2개** = **source 최대 6개**(조합은 PR #4의 세부 종류 enum이 결정: AI_ML = Hugging Face·Semantic Scholar·GitHub, DEV_TOOLS_INFRA = GitHub·Stack Exchange·Hacker News, WEB_APP_SERVICE = Hacker News·Stack Exchange·Wikipedia Pageviews, DATA_ANALYTICS = GitHub·Hugging Face·Semantic Scholar). 전체 평가는 성공한 모든 조회 결과로, 재평가는 현재 점수 + 기존 평가 내역 + 추가·삭제된 항목으로 **1회** 평가한다(source 요약 호출 없음). 추가·삭제 항목도 전체 평가 플래그도 없으면 0회.
 
 | 상황 | 호출 수 |
 | --- | --- |
 | 글로벌 트렌드(하루 1회, 아이디어 수와 무관) | 일괄 1 + 최종 1 = **2회/일** (해시 같으면 0) |
-| 사용자 요청 재평가 | 근거 1 + TREND 1 = **2회** |
 | 아이디어 1개, 근거 항목이 추가·삭제됨 | 근거 평가 **1회** (source 수와 무관) |
 | 위 + TREND 평가 | 1 + 1 = **최악 2회/아이디어** |
 | 새 트렌드만 있음 | 1회 (TREND) |
-| 변경도 새 트렌드도 없음 (배치) | 0회 |
+| 변경도 새 트렌드도 없음 | 0회 |
 
   - 하루 총합 = 2(트렌드) + Σ아이디어(하루 제한이 켜져 있으면 최대 2: 근거 평가 1 + TREND 1) + 수정 후 재평가(수정 1번에 2회, 횟수 제한 없음). 아이디어 35개가 모두 바뀌는 최악의 날도 2 + 70 = 72회로 일일 500회 한도 안이다. (예전 구조는 source 6개 × 2회 + 평가 1회 + TREND 1회 = 최악 14회/아이디어였다.)
   - 호출 간격: `GEMINI_MIN_INTERVAL_MS`(기본 6500ms ≈ 분당 9회)는 **호출당** 적용되므로 소요 시간 ≈ 호출 수 × 6.5초. 트렌드 수집 2회 ≈ 13초, 최악 아이디어(2회) ≈ **13초**(원문 읽기 HTTP 시간 별도). 아이디어 N개가 한 줄로 직렬 처리되므로 최악 총 시간 ≈ 13초 + N × 13초 (아이디어 사이 대기 `EVALUATION_DELAY_MS`는 배치에서만 추가). 일일 한도(RPD)는 키 수령 후 확인이 필요하며 한도에 닿으면 `G002`로 그 갈래가 실패하고(A는 해시 복구, B는 평가 완료 미기록) 다음 배치에서 다시 시도한다.
@@ -192,23 +191,23 @@ ERD 관계: users 1:N ideas, ideas 1:N scores, ideas 1:N sources, ideas 1:N idea
                  ① 대상 확인(I001/I004)·Gemini 확인(E001) → 오늘 이미 마쳤으면 여기서 NO_CHANGE
                  ② 새 턴(예약 가중치 적용, 총점 바뀌면 이력 스냅샷만)
                  ③ 트렌드 확보(today) · source 조회(checkAll) · 반영해 둔 항목과 비교
-                 ④ runA = 사용자 재평가 or 추가·삭제된 항목 있음 or needs_full_evaluation / runB = 트렌드 있음 and (사용자 재평가 or last_trend_id ≠ 오늘 트렌드)
+                 ④ runA = 추가·삭제된 항목 있음 or needs_full_evaluation / runB = 트렌드 있음 and last_trend_id ≠ 오늘 트렌드
                     둘 다 아니면 NO_CHANGE (평가·이력·날짜 갱신 없음)
-                 ⑤ A: 전체 평가는 성공한 모든 source, 재평가는 새 항목(사용자 요청은 그대로인 항목도) → 원문 발췌 → 근거 4개 기준 평가 1회 (trend_id 없음)
+                 ⑤ A: 전체 평가는 성공한 모든 source, 재평가는 새 항목만 → 원문 발췌 → 근거 4개 기준 평가 1회 (trend_id 없음)
                     B: TrendEvaluator — 4항목 + 오늘 트렌드 → TREND 첫 평가/재평가(0~100) (trend_id = 오늘 트렌드)
                  ⑥ 성공한 쪽의 결과를 한 트랜잭션(recordResults)으로 저장: 총점 재계산·이력 1행·last_evaluated_at은 합쳐서 한 번
 ```
 
   - **독립 실패**: A와 B를 각자 try로 실행한다. 한 쪽이 실패해도 다른 쪽 결과는 저장하고(그 뒤 실패 예외를 던진다 → 배치는 failed로 센다), 실패한 쪽은 다음 실행에서 다시 한다: A는 source 해시를 되돌리고 `needs_full_evaluation`을 유지, B는 `last_trend_id`를 갱신하지 않는다. 둘 다 실패하면 둘 다 재시도 대상이다.
   - 변경 감지 이전의 `SourceCheckService.checkAll`은 Gemini를 쓰지 않는다. 트렌드를 만들지 못한 날(`today()`가 null)은 B만 건너뛰고 A는 정상 진행하며, 30분 안에는 수집을 다시 시도하지 않는다.
-  - A의 항목 하나가 원문 읽기에서 실패하면 그 항목은 API 설명만으로 남기고(위 "원문 읽기 실패 처리") 평가는 진행한다. 재평가에 넘기는 것은 현재 점수, 기준별 최근 평가 3건(`pastEvaluations`), 새로 추가된 항목의 **원문 발췌**(`newItems`, 항목당 `SOURCE_EXCERPT_CHARS`, 최대 30줄), 삭제된 항목의 제목·URL(`removedItems`)이다. 그대로인 항목은 배치에서는 보내지 않고, 사용자 요청에서만 `keptItems`로 보낸다.
+  - A의 항목 하나가 원문 읽기에서 실패하면 그 항목은 API 설명만으로 남기고(위 "원문 읽기 실패 처리") 평가는 진행한다. 재평가에 넘기는 것은 현재 점수, 기준별 최근 평가 3건(`pastEvaluations`), 새로 추가된 항목의 **원문 발췌**(`newItems`, 항목당 `SOURCE_EXCERPT_CHARS`, 최대 30줄), 삭제된 항목의 제목·URL(`removedItems`)이다. 그대로인 항목은 다시 읽지도 보내지도 않는다.
   - **추가·삭제 판정**(`EvidenceChanges`): `sources.evaluated_items`(점수에 마지막으로 반영한 `url`·`title` JSON)와 이번 조회를 **아이디어 전체 단위의 URL**로 비교한다. 다른 키워드·provider에 남아 있으면 삭제가 아니고, 순위·제목·지표만 바뀌면 평가하지 않는다. 조회에 실패한 source의 항목은 남아 있는 것으로 본다. 반영 기록은 근거 평가가 성공하면 `recordResults`와 같은 트랜잭션에서 바뀌고, 실패하면 그대로라 다음에 같은 차이를 다시 평가한다. 기록이 없는 source는 해시가 같으면 이미 반영한 것으로, 다르면 전부 새 항목으로 본다(시연 `force`가 기록을 지우는 이유).
   - B에서 점수가 안 바뀌어도(차이 0) 그 트렌드로 평가했다는 표시(`last_trend_id`)는 남겨 같은 트렌드로 다시 호출하지 않는다.
 - **AI 응답 서버 검증** (호출은 `responseMimeType=application/json`+`responseSchema`로 형식 강제). 공통: 변화량·점수는 정수로 반올림 / 근거 요약 300자(`MAX_SUMMARY_CHARS`) 초과는 `…`로 자름 / `referenceUrls`는 **입력으로 준 자료의 URL만** 남김(그 밖은 버림) / 0~100 제한은 `Score.applyDifference`.
-  - 키워드 근거 4개 기준(`EvidenceEvaluator`): type이 근거 4개 enum이 아니면(TREND 포함) 버림, 같은 type 중복 버림 / 재평가는 새 `score`(0~100)를 받아 현재 점수와의 차이로 기록(변화 폭 제한 없음), 차이 0이면 버림, 근거 요약이 비면 그 항목 버림(초기 평가는 점수를 살리려고 빈 요약에 기본 문구) / 초기 평가는 점수를 0~100으로 제한해 현재 점수와의 차이로 기록. 프롬프트의 `{{items}}`/`{{newItems}}`는 한 줄에 한 건 `[PROVIDER] 제목 | URL | 날짜 | 지표 | 요약`(없는 값 `-`, 제목 120자·요약 300자 상한, 전체 30건 상한, `SourceTextFormat`)이다.
-  - TREND(`TrendEvaluator`): 첫 평가(`last_trend_id`가 null)는 `score`만 읽어 0~100으로 제한하고 현재 점수와의 차이로 기록, 재평가도 `score`를 읽어 차이로 기록(차이 0이거나 근거 요약이 비면 변화 없음). 근거 URL은 그날 트렌드 항목의 URL만.
+  - 키워드 근거 4개 기준(`EvidenceEvaluator`): type이 근거 4개 enum이 아니면(TREND 포함) 버림, 같은 type 중복 버림 / 재평가는 `score`(0~100)를 받아 현재 점수와의 차이로 기록(변화 폭 제한 없음), 근거 요약이 비면 버림, 차이 0이면 새 자료를 인용했거나 삭제 항목이 있을 때만 남김(초기 평가는 점수를 살리려고 빈 요약에 기본 문구) / 초기 평가는 점수를 0~100으로 제한해 현재 점수와의 차이로 기록. 프롬프트의 `{{items}}`/`{{newItems}}`는 한 줄에 한 건 `[PROVIDER] 제목 | URL | 날짜 | 지표 | 요약`(없는 값 `-`, 제목 120자·요약 300자 상한, 전체 30건 상한, `SourceTextFormat`)이다.
+  - TREND(`TrendEvaluator`): 첫 평가(`last_trend_id`가 null)는 `score`만 읽어 0~100으로 제한하고 현재 점수와의 차이로 기록, 재평가도 `score`를 읽어 차이로 기록한다. 근거 URL은 지난 평가 트렌드에 없던 새 항목만 받고, 근거 요약이 비었거나 차이 0인데 새 항목 인용이 없으면 남기지 않는다. 근거 URL은 그날 트렌드 항목의 URL만.
 - **첫 평가 / 전체 평가**: 두 갈래 각각 플래그가 있다. 근거 4개 기준은 `ideas.needs_full_evaluation`, TREND는 `ideas.last_trend_id`가 null인지다. 새 아이디어와 **4항목 내용이 실제로 바뀐 수정**(`Idea.edit`)에서 둘 다 "첫 평가 필요"로 돌아간다. 근거 쪽은 **해시가 같은 소스도 포함해 조회에 성공한 모든 소스의 상위 항목**으로 `initial-evaluation`(기준별 0~100)을 한 번 수행한다. 기존 아이디어를 근거와 함께 다시 평가할 때는 이 플래그만 켜고 수동 평가나 배치를 실행하면 된다. TREND 쪽은 `last_trend_id`가 null이고 오늘 트렌드가 있으면 `trend-evaluation` 첫 평가를 한다. 기록 규칙은 같다: 점수 → `현재 점수와의 차이`로 바꿔 `recordResults`에 넘기므로 점수가 바뀐 기준마다 `Evaluation` 행(첫 평가는 `difference = 점수`, `score_after = 점수`)이 생기고 총점 이력 스냅샷 1행과 `last_evaluated_at`이 갱신된다. 점수가 하나도 안 바뀌면(수정 후 같은 점수) 아무것도 기록하지 않지만 완료 표시는 남긴다. 실패하면 표시를 남기지 않아 다음 배치에서 재시도한다(HOLD인 동안은 평가 안 됨).
-- **프롬프트 계약**: `prompts/{initial-evaluation,re-evaluation,trend-item-summary-batch,global-trend-summary,trend-evaluation}.txt`. 플레이스홀더·출력 JSON은 `docs/ai-prompts.md`가 정본이다. 코드가 채우는 값: `items`(trend-item-summary-batch), `items`(global-trend-summary; 항목 요약 줄들), `target/problem/solution/expectation/items`(initial — 4개 기준만, items = 항목당 원문 발췌), `…/currentScores/pastEvaluations/newItems/keptItems/removedItems`(re — 4개 기준만), `target/problem/solution/expectation/currentTrendScore/trendSummary/trendItems`(trend-evaluation). 출력 스키마는 `responseSchema`로 강제한다.
+- **프롬프트 계약**: `prompts/{initial-evaluation,re-evaluation,trend-item-summary-batch,global-trend-summary,trend-evaluation}.txt`. 플레이스홀더·출력 JSON은 `docs/ai-prompts.md`가 정본이다. 코드가 채우는 값: `items`(trend-item-summary-batch), `items`(global-trend-summary; 항목 요약 줄들), `target/problem/solution/expectation/items`(initial — 4개 기준만, items = 항목당 원문 발췌), `…/currentScores/pastEvaluations/newItems/removedItems`(re — 4개 기준만), `target/problem/solution/expectation/currentTrendScore/trendSummary/trendItems/newTrendItems`(trend-evaluation). 출력 스키마는 `responseSchema`로 강제한다.
 - 첫 평가·전체 평가의 응답에는 기준별 `referenceUrls` 배열이 필수다. 실제로 인용한 입력 URL을 담고, 인용한 자료가 없으면 빈 배열을 반환한다. 서버는 수집 자료에 없는 URL을 버린다.
 - Gemini 평가 호출은 응답이 길어 `GEMINI_TIMEOUT_SECONDS` 기본값을 60초로 둔다.
 
@@ -224,7 +223,7 @@ ERD 관계: users 1:N ideas, ideas 1:N scores, ideas 1:N sources, ideas 1:N idea
 
 - **흐름**: 3개 provider 조회(한 곳이 실패해도 나머지로 진행, 전부 실패하면 만들지 못함) → 항목들의 `SourceHasher` 해시가 **가장 최근 트렌드와 같으면 재요약 없이 그 행을 그대로 사용** → 다르면 상위 항목 원문 읽기(`WebContentFetcher` 등 키워드 소스와 같은 안전장치) → **모든 provider의 항목을 한 번에 일괄 요약**(`trend-item-summary-batch`, 실패하면 재사용 항목만으로 진행하고 하나도 없으면 그날은 만들지 못함) → 항목 요약 줄들로 최종 요약(`global-trend-summary`) → `trends`·`trend_items` 저장(원문은 저장 안 함, 같은 URL 항목 요약은 `summary-reuse-days` 동안 재사용).
 - **실패**: 항목 하나가 실패하면 그 항목만 건너뛰고, 요약할 항목이 하나도 없거나 최종 요약이 비면 그날은 만들지 못한다(`today()`가 null → TREND 평가만 건너뛰고 30분 뒤부터 다시 시도, 근거 4개 기준 평가는 영향 없음). 어제 행이 있어도 오늘 조회가 전부 실패하면 오래된 트렌드로 평가하지 않고 null을 돌려준다.
-- **TREND 평가**: `TrendEvaluator`가 아이디어 4항목 + 오늘 트렌드 요약 + 항목 목록을 `trend-evaluation` 프롬프트에 대입한다(검증 규칙은 위 "AI 응답 서버 검증"). 결과는 `ScoreChange(trendId=오늘 트렌드)`로 `recordResults`에 들어가 `evaluations.trend_id`가 된다. 배치는 아이디어가 이미 오늘 트렌드(`last_trend_id`)로 평가됐으면 호출하지 않는다(사용자 요청 재평가는 호출한다).
+- **TREND 평가**: `TrendEvaluator`가 아이디어 4항목 + 오늘 트렌드 요약 + 항목 목록을 `trend-evaluation` 프롬프트에 대입한다(검증 규칙은 위 "AI 응답 서버 검증"). 결과는 `ScoreChange(trendId=오늘 트렌드)`로 `recordResults`에 들어가 `evaluations.trend_id`가 된다. 아이디어가 이미 오늘 트렌드(`last_trend_id`)로 평가됐으면 호출하지 않는다.
 
 ### 비동기 평가 실행 (`evaluation`, `EvaluationQueueService`)
 - **API**: `POST /api/ideas/{id}/evaluate`는 기다리지 않고 **`202 Accepted`**를 돌려준다. 본문은 기존 규칙대로 `CommonResponse`(성공 `code`는 `"200"` 그대로 — `POST /api/ideas`의 `201`도 같은 방식으로 HTTP 상태만 다르다): `data = {status: QUEUED|RUNNING, idea}`. 본인 소유(`I002`)·없음(`I001`)·보류(`I004`)·오늘 평가함(`E007`)/대기 시간(`E008`)·Gemini 불가(`E001`)는 요청 시점에 동기로 검사해 그대로 에러로 돌려준다. 이미 QUEUED/RUNNING이면 에러 없이 그 상태를 돌려준다(멱등, `E003` 제거).
@@ -280,6 +279,7 @@ ERD 관계: users 1:N ideas, ideas 1:N scores, ideas 1:N sources, ideas 1:N idea
 | POST | `/api/auth/refresh` | ✕ | 리프레시 토큰 회전 재발급 |
 | POST | `/api/auth/logout` | ✓ | 로그아웃: 리프레시 토큰 폐기 (현재 기기만). 액세스 토큰은 만료까지 유효 |
 | GET | `/api/users/me` | ✓ | 내 정보 |
+| PATCH | `/api/users/me` | ✓ | 닉네임 수정만 (`{nickname}`, 1~50자, trim). 이메일·비밀번호 변경 없음. 액세스 토큰 안의 닉네임은 다음 발급 때 갱신되므로 화면 표시는 `GET /me` 값을 쓴다 |
 | POST | `/api/ideas/structure` | ✓ | 원문(최대 10000자)에서 제목과 네 항목을 제안하는 미리보기 |
 | POST | `/api/ideas` | ✓ | 구조화된 아이디어와 선택 `title` 저장. 네 항목이 모두 채워지면 ACTIVE, 비면 HOLD. 선택 `keywords`(최대 2개)가 있으면 AI 키워드 추출 생략 |
 | GET | `/api/ideas` | ✓ | 제목을 포함한 리더보드 목록(`data.items`). `status`(ACTIVE 기본/HOLD), `sort`(TOTAL 기본/LATEST/RECENT_RISE), `favorite` |
