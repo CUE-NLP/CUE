@@ -241,7 +241,7 @@ const styles: Record<string, string> = {
     '[&_blockquote]:[color:#647096]',
     '[&_blockquote]:[font-size:13px]',
     '[&_blockquote]:[line-height:20px]',
-    '[&_blockquote]:[max-height:55px]',
+    '[&_blockquote]:[max-height:128px]',
     '[&_blockquote]:[overflow:auto]',
     '[&_h1]:[font-size:24px]',
     '[&_h1]:[line-height:34px]',
@@ -461,6 +461,8 @@ const styles: Record<string, string> = {
     '[background:linear-gradient(#fff,_#f8f6ff)]',
     '[box-shadow:0_7px_14px_#1f144013]',
     '[padding:14px_12px]',
+    '[&.field-card-empty]:[border-color:#f4ad43]',
+    '[&.field-card-empty]:[box-shadow:0_0_0_1px_#f4ad4330,_0_7px_14px_#1f144013]',
   ].join(' '),
   number: [
     '[display:grid]',

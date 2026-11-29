@@ -16,19 +16,12 @@ export default function ReviewPage({
   save: () => void
   busy: boolean
 }) {
-  // 원문에 근거가 없어 AI가 비워 둔 칸(또는 사용자가 지운 칸)을 알려 준다
-  const empty = fieldLabels.filter(({ key }) => !fields[key].trim()).map(({ label }) => label)
   return (
     <section className={tw('review-screen')}>
       <Brand back={back} />
       <h2>내가 적은 아이디어 원문</h2>
       {/* 네 칸이 길어져도 원문 상자가 높이 0으로 줄어들지 않게 한다 (길면 상자 안에서 스크롤) */}
       <blockquote className="shrink-0">{raw}</blockquote>
-      {empty.length > 0 && (
-        <p className="m-0 rounded-xl bg-[#fff6e5] px-3.5 py-2.5 text-[13px] leading-normal text-[#8a5a00]">
-          비어 있는 항목: {empty.join(', ')}. 채워야 평가를 받을 수 있어요.
-        </p>
-      )}
       <label className="mt-4 block text-sm font-semibold">
         아이디어 제목
         <input
@@ -41,7 +34,10 @@ export default function ReviewPage({
       </label>
       <div className={tw('field-list')}>
         {fieldLabels.map(({ key, label, hint }, index) => (
-          <label className={tw('field-card')} key={key}>
+          <label
+            className={`${tw('field-card')} ${!fields[key].trim() ? 'field-card-empty' : ''}`}
+            key={key}
+          >
             <span className={tw('number')}>{String(index + 1).padStart(2, '0')}</span>
             <span className={tw('field-body')}>
               <strong>{label}</strong>
