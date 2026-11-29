@@ -315,10 +315,10 @@ export function DocumentModal({
   } catch {
     /* 표시할 링크 없음 */
   }
-  // 평가 직전 점수가 0이면 그 지표의 첫 평가 (상세 화면과 같은 규칙)
+  // 평가 직전 점수가 0에서 올랐으면 그 지표의 첫 평가 (상세 화면과 같은 규칙)
   const label = scoreLabels[evaluation.scoreType]
   const before = evaluation.scoreAfter - evaluation.difference
-  const firstEvaluation = Math.abs(before) < 0.005
+  const firstEvaluation = Math.abs(before) < 0.005 && Math.abs(evaluation.difference) >= 0.005
   // 종합 점수 기여 = 항목 변화량 × 당시 가중치 / 100
   const contribution = (evaluation.difference * evaluation.weightPercent) / 100
   const tone =

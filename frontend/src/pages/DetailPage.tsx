@@ -26,8 +26,9 @@ type Tab = 'score' | 'sources' | 'history'
 const isZero = (value: number) => Math.abs(value) < 0.005
 // 평가 직전 점수 = 평가 후 점수 - 변화량
 const previousScore = (item: Evaluation) => item.scoreAfter - item.difference
-// 이전 점수가 0이면 그 지표의 첫 평가
-const isFirstEvaluation = (item: Evaluation) => isZero(previousScore(item))
+// 이전 점수가 0에서 올랐으면 그 지표의 첫 평가 (점수가 그대로인 근거 기록은 첫 평가가 아니다)
+const isFirstEvaluation = (item: Evaluation) =>
+  isZero(previousScore(item)) && !isZero(item.difference)
 // 종합 점수 기여 = 항목 변화량 × 당시 가중치 / 100
 const contribution = (item: Evaluation) => (item.difference * item.weightPercent) / 100
 // 상승은 초록, 하락은 빨강, 변화 없음은 회색
@@ -105,17 +106,18 @@ export default function DetailPage({
     return () => {
       active = false
     }
-  }, [idea.id, idea.lastEvaluatedAt])
+    // 점수가 그대로인 평가는 lastEvaluatedAt이 바뀌지 않으므로 평가 상태가 바뀔 때도 이력을 다시 받는다
+  }, [idea.id, idea.lastEvaluatedAt, idea.evaluationStatus])
   useEffect(() => {
     if (idea.hasNewChange) check()
   }, [idea.id, idea.hasNewChange])
   const progress = ['QUEUED', 'RUNNING'].includes(idea.evaluationStatus)
-  const previousTotal = idea.lastDifference == null ? null : idea.totalScore - idea.lastDifference
-  // 첫 평가: 이력이 1개 이하이거나 이전 총점이 0
-  const firstEvaluation =
-    evaluated(idea) &&
-    ((previousTotal != null && isZero(previousTotal)) || (!loading && history.length <= 1))
-  const showChange = evaluated(idea) && !firstEvaluation && idea.lastDifference != null
+  // 첫 평가: 이력이 1개 이하
+  const firstEvaluation = evaluated(idea) && !loading && history.length <= 1
+  // 상단은 가장 최근 이력의 날짜와 바로 앞 이력의 점수를 보여준다 (점수가 그대로인 평가일도 이력에 남는다)
+  const latestPoint = history[history.length - 1]
+  const previousPoint = history[history.length - 2]
+  const recordedAt = latestPoint?.evaluatedAt ?? idea.lastEvaluatedAt
   // 가장 최근 평가 회차 = evaluations[0]과 평가 시각이 같은 항목들 (종합 점수 기여가 큰 순서)
   // 최신 회차 순, 같은 회차 안에서는 종합 점수 기여가 큰 순서
   const sortedEvaluations = [...evaluations].sort(
@@ -216,22 +218,22 @@ export default function DetailPage({
           <div className="flex items-baseline gap-0.5 whitespace-nowrap">
             <strong>{evaluated(idea) ? scoreText(idea.totalScore) : '—'}</strong>
             <span>점</span>
-            {showChange && idea.lastDifference != null && (
-              <b className={deltaClass(idea.lastDifference)}>
-                {isZero(idea.lastDifference)
+            {evaluated(idea) && previousPoint && latestPoint && (
+              <b className={deltaClass(latestPoint.totalDifference)}>
+                {isZero(latestPoint.totalDifference)
                   ? '변화 없음'
-                  : `${idea.lastDifference > 0 ? '▲' : '▼'} ${deltaText(idea.lastDifference)}점`}
+                  : `${latestPoint.totalDifference > 0 ? '▲' : '▼'} ${deltaText(latestPoint.totalDifference)}점`}
               </b>
             )}
           </div>
-          {showChange && previousTotal != null && (
-            <small className="block w-full whitespace-nowrap text-right text-[12px] text-[#647096]">
-              이전 평가 {scoreText(previousTotal)}점
+          {evaluated(idea) && recordedAt && (
+            <small className="block whitespace-nowrap text-[12px] text-[#647096]">
+              {dateText(recordedAt)} 기준
             </small>
           )}
-          {firstEvaluation && idea.lastEvaluatedAt && (
-            <small className="block whitespace-nowrap text-[12px] text-[#647096]">
-              첫 평가 · {dateText(idea.lastEvaluatedAt)}
+          {evaluated(idea) && previousPoint && (
+            <small className="block w-full whitespace-nowrap text-right text-[12px] text-[#647096]">
+              이전 {dateText(previousPoint.evaluatedAt)} · {scoreText(previousPoint.totalScore)}점
             </small>
           )}
         </div>
@@ -310,7 +312,9 @@ export default function DetailPage({
             </section>
             <section className={tw('delta-card')}>
               <h2 className="font-bold!">
-                {firstEvaluation ? '첫 평가 결과' : '무엇이 달라졌나요?'}
+                {firstEvaluation && sortedEvaluations[0]
+                  ? `${dateText(sortedEvaluations[0].evaluatedAt)} 평가 결과`
+                  : '무엇이 달라졌나요?'}
               </h2>
               {latestRound.length ? (
                 <>
@@ -467,7 +471,7 @@ export default function DetailPage({
                 {round.point &&
                   (round.first ? (
                     <strong className="mt-1 block text-[17px] text-[#090d3d]">
-                      첫 평가 · {scoreText(round.point.totalScore)}점
+                      {scoreText(round.point.totalScore)}점
                     </strong>
                   ) : (
                     <strong className="mt-1 block text-[17px] text-[#090d3d]">
@@ -480,7 +484,9 @@ export default function DetailPage({
                   ))}
                 {round.items.length === 0 && (
                   <div className="mt-2 text-[12px] text-[#647096]">
-                    가중치 변경으로 총점이 바뀌었어요.
+                    {round.point && isZero(round.point.totalDifference)
+                      ? '점수 변화가 없어요.'
+                      : '가중치 변경으로 총점이 바뀌었어요.'}
                   </div>
                 )}
                 {round.items.map((item) => (

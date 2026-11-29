@@ -38,9 +38,9 @@ public class EvaluationRecorder {
     private final SourceRepository sources;
 
     /**
-     * 점수가 바뀐 항목만 반영한다. 항목별 평가(변화량·가중치·변경 후 점수·근거·출처)를 저장하고,
-     * 총점을 다시 계산해 총점 변화량과 시각을 아이디어와 이력에 남긴다.
-     * 변화가 하나도 없으면(비었거나 0으로 제한된 경우) 아무것도 저장하지 않으며 날짜도 갱신하지 않는다.
+     * 점수가 바뀐 항목과, 점수가 그대로여도 근거를 남기는 항목({@link ScoreChange#recordWhenSame()})을 저장한다: 항목별 평가
+     * (변화량·가중치·변경 후 점수·근거·출처)와 같은 시각의 총점 이력. 아이디어의 마지막 변화량·시각은 점수가 바뀐 경우에만 갱신한다.
+     * 남길 항목이 하나도 없으면(비었거나, 근거를 남기지 않는 항목이 0으로 제한된 경우) 아무것도 저장하지 않는다.
      *
      * @return 점수가 실제로 바뀌었으면 true
      */
@@ -73,13 +73,14 @@ public class EvaluationRecorder {
         recordEvidenceItems(evidenceItems);
         LocalDateTime now = LocalDateTime.now();
         BigDecimal totalBefore = idea.getTotalScore();
+        boolean saved = false;
         boolean changed = false;
         for (ScoreChange change : changes) {
             Score score = idea.score(change.type());
             BigDecimal before = score.getScore();
             score.applyDifference(change.difference());
             BigDecimal actual = score.getScore().subtract(before); // 0~100 제한이 반영된 실제 변화량
-            if (actual.signum() == 0) {
+            if (actual.signum() == 0 && !change.recordWhenSame()) {
                 continue;
             }
             Trend trend = change.trendId() == null ? null : trends.getReferenceById(change.trendId());
@@ -91,16 +92,34 @@ public class EvaluationRecorder {
                 }
             }
             evaluations.save(evaluation);
-            changed = true;
+            saved = true;
+            changed |= actual.signum() != 0;
         }
-        if (!changed) {
+        if (!saved) {
             return false;
         }
         idea.recalculateTotal();
         BigDecimal totalDifference = idea.getTotalScore().subtract(totalBefore);
-        idea.recordEvaluation(totalDifference, now);
-        histories.save(new IdeaScoreHistory(idea, idea.getTotalScore(), totalDifference, now));
-        return true;
+        if (changed) { // 점수가 그대로면 "마지막 변화"와 새 변화 알림은 건드리지 않는다
+            idea.recordEvaluation(totalDifference, now);
+        }
+        histories.save(new IdeaScoreHistory(idea, idea.getTotalScore(), totalDifference, now)); // 평가 근거와 같은 시각
+        return changed;
+    }
+
+    /**
+     * 새 근거가 없는 날도 이력에 남긴다: {@code date} 이후의 이력이 없으면 지금 총점을 변화량 0으로 저장한다(하루 한 건).
+     * 첫 평가 전(이력이 하나도 없음)에는 남기지 않는다. 항목별 평가는 만들지 않고 {@code last_evaluated_at}·{@code last_difference}도
+     * 그대로라 "새 변화" 알림은 켜지지 않는다.
+     */
+    @Transactional
+    public void recordUnchangedDay(Long ideaId, LocalDate date) {
+        if (!histories.existsByIdeaId(ideaId)
+                || histories.existsByIdeaIdAndEvaluatedAtGreaterThanEqual(ideaId, date.atStartOfDay())) {
+            return;
+        }
+        ideas.findById(ideaId).ifPresent(idea ->
+                histories.save(new IdeaScoreHistory(idea, idea.getTotalScore(), BigDecimal.ZERO, LocalDateTime.now())));
     }
 
     /** AI 평가를 끝까지 마쳤음을 기록한다 (하루 제한·재평가 대기 시간의 기준). */

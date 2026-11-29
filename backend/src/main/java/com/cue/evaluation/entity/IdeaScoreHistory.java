@@ -8,7 +8,7 @@ import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
-/** 평가로 총점이 바뀐 시점의 총점 스냅샷. 점수 이력 차트와 리더보드 스파크라인에 쓴다. */
+/** 총점 스냅샷: 총점이 바뀐 시점, 그리고 점수가 그대로인 평가일(변화량 0, 하루 한 건). 점수 이력 차트와 리더보드 스파크라인에 쓴다. */
 @Entity
 @Table(name = "idea_score_histories")
 @Getter

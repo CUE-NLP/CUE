@@ -34,10 +34,9 @@ import tools.jackson.databind.JsonNode;
  * <p>키워드 근거 자료로 <b>기존 4개 기준</b>({@link ScoreType#EVIDENCE_TYPES})만 평가한다. TREND는 {@link TrendEvaluator}가 맡는다.
  * 프롬프트(resources/prompts, 설계는 docs/ai-prompts.md) 플레이스홀더: {@code problem, target, solution, expectation}(아이디어 4항목),
  * 전체 평가는 {@code items}(조회한 근거 자료 전부), 재평가는 {@code currentScores}(현재 점수 "TYPE: 점수" 줄바꿈 목록),
- * {@code pastEvaluations}(기존 평가 내역), {@code newItems}(새로 추가된 자료), {@code keptItems}(그대로인 자료, 사용자 요청일 때만),
- * {@code removedItems}(삭제된 자료). 비면 "(… 없음)".
+ * {@code pastEvaluations}(기존 평가 내역), {@code newItems}(새로 추가된 자료), {@code removedItems}(삭제된 자료). 비면 "(… 없음)".
  * <ul>
- *   <li>re-evaluation: {@code {"changes":[{"type","score","evidenceSummary","referenceUrls":[]}]}} — 점수가 달라지는 기준의 새 점수(0~100), 현재 점수와의 차이로 기록</li>
+ *   <li>re-evaluation: {@code {"changes":[{"type","score","evidenceSummary","referenceUrls":[]}]}} — 바뀐 자료의 영향을 받는 기준의 점수(0~100, 그대로일 수 있음), 현재 점수와의 차이로 기록</li>
  *   <li>initial-evaluation: {@code {"scores":[{"type","score","evidenceSummary","referenceUrls":[]}]}} — 0~100, 현재 점수와의 차이로 바꿔 기록</li>
  * </ul>
  */
@@ -80,16 +79,16 @@ public class EvidenceEvaluator {
     private final PromptLoader prompts;
 
     /**
-     * 현재 점수와 기존 평가 내역을 넘기고, 점수가 달라지는 기준의 새 점수(0~100)를 받아 현재 점수와의 차이로 돌려준다.
-     * 변화 폭 제한은 없다. 점수가 같거나 근거 요약이 없는 기준은 빠진다. 근거 URL은 이번에 넘긴 자료(새 자료·그대로인 자료)의 것만 받는다.
+     * 추가·삭제된 자료로 재평가한다. 그 자료의 영향을 받는 기준의 점수(0~100)를 받아 현재 점수와의 차이로 돌려주며, 점수가 그대로여도
+     * 근거로 남긴다. 변화 폭 제한은 없다. 근거 요약이 없는 항목은 빠지고, 점수가 그대로인데 새 자료를 인용하지 않았고 삭제된 자료도
+     * 없으면 영향이 없는 것으로 보고 뺀다(이전 근거가 유지된다). 근거 URL은 새로 추가된 자료의 것만 받는다.
      *
      * @param history 기준별 최근 평가 내역
      * @param added   새로 추가된 항목만 담은 조회 결과
-     * @param kept    그대로인 항목 (일일 배치는 비워 보낸다: 현재 점수와 평가 내역에 반영돼 있다)
      * @param removed 검색 결과에서 사라진 항목
      */
     public List<ScoreChange> reEvaluate(IdeaSnapshot idea, List<PastEvaluation> history, List<SourceCheckResult> added,
-                                        List<SourceCheckResult> kept, List<EvaluatedItem> removed) {
+                                        List<EvaluatedItem> removed) {
         Map<String, String> vars = ideaVariables(idea);
         StringBuilder scores = new StringBuilder();
         for (ScoreType type : ScoreType.EVIDENCE_TYPES) {
@@ -98,7 +97,6 @@ public class EvidenceEvaluator {
         vars.put("currentScores", scores.toString().strip());
         vars.put("pastEvaluations", historyLines(history, removed));
         vars.put("newItems", itemLines(added, "(새로 추가된 자료 없음)"));
-        vars.put("keptItems", itemLines(kept, "(보내지 않음: 현재 점수와 평가 내역에 반영돼 있음)"));
         vars.put("removedItems", removed.isEmpty() ? "(삭제된 자료 없음)" : removed.stream()
                 .limit(SourceTextFormat.EVIDENCE_MAX_ITEMS)
                 .map(i -> SourceTextFormat.reference(i.title(), i.url())).collect(Collectors.joining("\n")));
@@ -109,9 +107,7 @@ public class EvidenceEvaluator {
                     ErrorDetail.of(ExternalApi.GEMINI, ErrorReason.MISSING_LIST, "changes"));
         }
         Map<ScoreType, ScoreChange> out = new LinkedHashMap<>();
-        List<SourceCheckResult> provided = new ArrayList<>(added);
-        provided.addAll(kept);
-        Map<String, SourceCheckResult> byUrl = indexByUrl(provided);
+        Map<String, SourceCheckResult> byUrl = indexByUrl(added);
         for (JsonNode n : changes) {
             ScoreType type = parseType(n.path("type").asString(null));
             BigDecimal score = number(n.path("score"));
@@ -120,14 +116,18 @@ public class EvidenceEvaluator {
             }
             BigDecimal diff = clamp(score, BigDecimal.ZERO, MAX_SCORE)
                     .subtract(idea.scores().getOrDefault(type, BigDecimal.ZERO));
-            if (diff.signum() != 0 && !n.path("evidenceSummary").asString("").isBlank()) {
-                out.put(type, toChange(type, diff, n, byUrl));
+            if (n.path("evidenceSummary").asString("").isBlank()) {
+                continue;
+            }
+            ScoreChange change = toChange(type, diff, n, byUrl);
+            if (diff.signum() != 0 || !change.references().isEmpty() || !removed.isEmpty()) {
+                out.put(type, change.asEvidence());
             }
         }
         return List.copyOf(out.values());
     }
 
-    /** 아이디어 내용 전체를 보고 기준별 0~100 점수를 받아, 현재 점수와의 차이를 {@link ScoreChange}로 돌려준다. */
+    /** 아이디어 내용 전체를 보고 기준별 0~100 점수를 받아, 현재 점수와의 차이를 {@link ScoreChange}로 돌려준다(점수가 같은 기준 포함). */
     public List<ScoreChange> initialEvaluate(IdeaSnapshot idea, List<SourceCheckResult> evidence) {
         Map<String, String> vars = ideaVariables(idea);
         vars.put("items", itemLines(evidence, "(수집된 자료 없음)"));
@@ -147,9 +147,7 @@ public class EvidenceEvaluator {
             }
             BigDecimal current = idea.scores().getOrDefault(type, BigDecimal.ZERO);
             BigDecimal diff = clamp(score, BigDecimal.ZERO, MAX_SCORE).subtract(current);
-            if (diff.signum() != 0) {
-                out.put(type, toChange(type, diff, n, byUrl));
-            }
+            out.put(type, toChange(type, diff, n, byUrl).asEvidence()); // 점수가 같아도 이번 평가의 근거를 남긴다
         }
         return List.copyOf(out.values());
     }

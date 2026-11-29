@@ -211,10 +211,10 @@ class DailyEvaluationFlowTest {
         clearInvocations(gemini);
         var again = evaluate(token, id);
         assertEquals("EVALUATED", again.get("status").asString());
-        assertFalse(again.get("changed").asBoolean()); // 같은 점수를 돌려줬으므로 점수 변화 없음 → 기록 없음
+        assertFalse(again.get("changed").asBoolean()); // 같은 점수를 돌려줬으므로 점수 변화 없음
         verify(gemini, times(2)).generateJson(anyString(), anyMap()); // 4개 기준 초기 평가 1 + TREND 초기 평가 1
         assertNotNull(jdbc.queryForObject("select last_trend_id from ideas where id = ?", Long.class, id));
-        assertEquals(5, evaluationCount(id));
+        assertEquals(10, evaluationCount(id)); // 새 내용으로 다시 평가한 근거는 점수가 같아도 남는다
         assertFalse(jdbc.queryForObject("select needs_full_evaluation from ideas where id = ?", Boolean.class, id));
     }
 
@@ -490,19 +490,48 @@ class DailyEvaluationFlowTest {
     // ===== 사용자 요청 재평가 =====
 
     @Test
-    void 사용자_요청은_바뀐_것이_없어도_두_갈래를_다시_평가한다() throws Exception {
+    void 사용자_요청도_자료와_트렌드가_그대로면_AI를_부르지_않고_이력만_남기며_그날을_마친다() throws Exception {
         String token = signUpAndLogin("requested@cue.com");
         long id = createIdea(token, FULL);
-        evaluate(token, id); // 70/60/40/80, TREND 65
+        evaluate(token, id);
+        ageHistory();
+        nextDay();
         clearInvocations(gemini);
-        trendReply = TREND_REPLY.replace("65", "75");
+
+        assertEquals("NO_CHANGE", dailyEvaluation.evaluate(id, true).status().name());
+
+        verify(gemini, never()).generateJson(anyString(), anyMap());
+        assertEquals(2, historyCount(id));
+        assertEquals(5, evaluationCount(id));
+        mvc.perform(post("/api/ideas/" + id + "/evaluate").header("Authorization", token))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.code").value("E007"));
+    }
+
+    @Test
+    void 자료가_바뀌었는데_점수가_같아도_그_시각의_평가_근거와_이력이_남는다() throws Exception {
+        String token = signUpAndLogin("samescore@cue.com");
+        long id = createIdea(token, FULL);
+        evaluate(token, id); // 70/60/40/80
+        mvc.perform(post("/api/ideas/" + id + "/check").header("Authorization", token)).andExpect(status().isOk());
+        when(sourceCheck.checkAll(id)).thenReturn(List.of(changed()));
+        doAnswer(inv -> mapper.readTree("{\"changes\":[{\"type\":\"MARKET_DEMAND\",\"score\":60,"
+                + "\"evidenceSummary\":\"새 저장소가 수요를 확인해 줘요\",\"referenceUrls\":[\"https://github.com/a/b\"]}]}"))
+                .when(gemini).generateJson(anyString(), anyMap());
+        ageHistory();
         nextDay();
 
-        assertTrue(dailyEvaluation.evaluate(id, true).changed());
+        assertFalse(dailyEvaluation.evaluate(id, true).changed()); // 점수는 그대로
 
-        verify(gemini, times(2)).generateJson(anyString(), anyMap());
-        assertEquals(75, count("select score::int from scores where idea_id = ? and type = 'TREND'", id));
-        assertEquals(95, count("select score::int from scores where idea_id = ? and type = 'MARKET_DEMAND'", id));
+        assertEquals(6, evaluationCount(id));
+        assertEquals(2, historyCount(id));
+        assertEquals(1, count("select count(*) from evaluations e join idea_score_histories h on h.evaluated_at = e.created_at "
+                + "where h.idea_id = ? and e.difference = 0", id)); // 근거와 이력은 같은 시각
+        mvc.perform(get("/api/ideas/" + id + "/evaluations").header("Authorization", token))
+                .andExpect(jsonPath("$.data.items[0].difference").value(0.0))
+                .andExpect(jsonPath("$.data.items[0].scoreAfter").value(60.0))
+                .andExpect(jsonPath("$.data.items[0].references[0].url").value("https://github.com/a/b"));
+        mvc.perform(get("/api/ideas/" + id).header("Authorization", token))
+                .andExpect(jsonPath("$.data.hasNewChange").value(false));
     }
 
     @Test
@@ -523,7 +552,7 @@ class DailyEvaluationFlowTest {
     }
 
     @Test
-    void 바뀐_것이_없어_AI를_부르지_않은_새벽_평가는_오늘_평가로_치지_않는다() throws Exception {
+    void 바뀐_것이_없는_새벽_확인은_오늘_평가로_치지_않아_사용자가_한_번_요청할_수_있다() throws Exception {
         String token = signUpAndLogin("idle@cue.com");
         long id = createIdea(token, FULL);
         evaluate(token, id);
@@ -533,8 +562,82 @@ class DailyEvaluationFlowTest {
         batch.runAll(); // 자료·트렌드 그대로
         verify(gemini, never()).generateJson(anyString(), anyMap());
 
-        assertEquals("EVALUATED", dailyEvaluation.evaluate(id, true).status().name());
-        verify(gemini, times(2)).generateJson(anyString(), anyMap());
+        mvc.perform(post("/api/ideas/" + id + "/evaluate").header("Authorization", token)).andExpect(status().isAccepted());
+    }
+
+    // ===== 날짜별 이력 =====
+
+    /** 지금까지의 이력을 하루 전 일로 만든다. */
+    private void ageHistory() {
+        jdbc.update("update idea_score_histories set evaluated_at = evaluated_at - interval '2 days'");
+    }
+
+    private int historyCount(long ideaId) {
+        return count("select count(*) from idea_score_histories where idea_id = ?", ideaId);
+    }
+
+    @Test
+    void 확인한_날은_점수가_같아도_이력을_하루_한_건_남기고_알림은_켜지_않는다() throws Exception {
+        String token = signUpAndLogin("same@cue.com");
+        long id = createIdea(token, FULL);
+        evaluate(token, id);
+        mvc.perform(post("/api/ideas/" + id + "/check").header("Authorization", token)).andExpect(status().isOk());
+        ageHistory();
+        nextDay();
+
+        dailyEvaluation.evaluate(id);
+        dailyEvaluation.evaluate(id);
+
+        assertEquals(2, historyCount(id)); // 같은 날은 한 건
+        assertEquals(5, evaluationCount(id));
+        mvc.perform(get("/api/ideas/" + id + "/history").header("Authorization", token))
+                .andExpect(jsonPath("$.data.items[1].totalScore").value(63.0))
+                .andExpect(jsonPath("$.data.items[1].totalDifference").value(0.0));
+        mvc.perform(get("/api/ideas/" + id).header("Authorization", token))
+                .andExpect(jsonPath("$.data.hasNewChange").value(false));
+    }
+
+    @Test
+    void 바뀐_것이_없는_새벽_평가도_그날_이력을_남긴다() throws Exception {
+        String token = signUpAndLogin("quiet@cue.com");
+        long id = createIdea(token, FULL);
+        evaluate(token, id);
+        ageHistory();
+        nextDay();
+        clearInvocations(gemini);
+
+        batch.runAll();
+
+        verify(gemini, never()).generateJson(anyString(), anyMap());
+        assertEquals(2, historyCount(id));
+    }
+
+    @Test
+    void 평가가_실패하거나_첫_평가_전이면_이력을_남기지_않는다() throws Exception {
+        String token = signUpAndLogin("nohistory@cue.com");
+        long id = createIdea(token, FULL);
+        doThrow(new com.cue.global.error.CustomException(com.cue.global.error.ErrorCode.EXTERNAL_SERVER_ERROR))
+                .when(gemini).generateJson(anyString(), anyMap());
+
+        assertEquals(com.cue.global.error.ErrorCode.EXTERNAL_SERVER_ERROR, evaluateFailure(id));
+
+        assertEquals(0, historyCount(id));
+    }
+
+    @Test
+    void 모든_자료_조회가_실패한_사용자_요청은_실패로_알리고_이력을_남기지_않는다() throws Exception {
+        String token = signUpAndLogin("allfail@cue.com");
+        long id = createIdea(token, FULL);
+        evaluate(token, id);
+        ageHistory();
+        nextDay();
+        when(sourceCheck.checkAll(id)).thenReturn(List.of(
+                SourceCheckResult.failed(1L, ApiProvider.GITHUB, "agent", "실패")));
+
+        assertEquals(com.cue.global.error.ErrorCode.EXTERNAL_SERVER_ERROR,
+                assertThrows(com.cue.global.error.CustomException.class, () -> dailyEvaluation.evaluate(id, true)).getErrorCode());
+        assertEquals("NO_CHANGE", dailyEvaluation.evaluate(id).status().name()); // 배치는 조용히 넘어간다
+        assertEquals(1, historyCount(id));
     }
 
     // ===== 배치 =====

@@ -146,7 +146,8 @@ public class IdeaController {
     @Operation(summary = "평가 비동기 요청",
             description = "이 아이디어의 평가(키워드 근거 4개 기준 + 글로벌 트렌드 TREND)를 서버 큐에 넣고 **기다리지 않고 즉시 `202 Accepted`**를 돌려준다"
                     + "(본문 `code`는 다른 성공 응답처럼 `\"200\"`). `data.status`는 방금 큐에 넣었으면 `QUEUED`, 이미 대기·진행 중이면 에러 없이 현재 상태(`QUEUED`/`RUNNING`)를 돌려준다(멱등). "
-                    + "**아이디어를 수정하지 않아도 다시 평가한다**: 현재 점수와 평가 내역, 지금 수집되는 자료·트렌드로 점수를 0~100에서 다시 매긴다(점수가 같으면 이력을 남기지 않는다). "
+                    + "**아이디어를 수정하지 않아도 요청할 수 있다**: 자료를 다시 조회해 **추가·삭제된 자료가 있을 때**(트렌디함은 새 트렌드가 있을 때) AI가 평가하고, 영향을 받는 항목은 점수가 같아도 그 시각의 평가 근거를 남긴다. "
+                    + "자료가 그대로면 AI를 부르지 않고 점수를 유지한 채 총점 이력만 남긴다(이 확인도 오늘의 한 번으로 친다). 모든 자료 조회가 실패하면 `FAILED`(`G002`)다. "
                     + "**기본은 아이디어마다 하루에 한 번**이라 오늘 이미 평가했으면(새벽 일일 평가에서 AI가 평가한 것 포함) `E007`이다. 내용·키워드를 수정하면 같은 날 다시 가능하고, 실패한 평가는 다시 요청할 수 있다. "
                     + "서버에서 하루 제한을 끄면(`EVALUATION_DAILY_LIMIT_ENABLED=false`) 대신 아이디어별 대기 시간(기본 10분)이 적용되어 그 안의 요청은 `E008`(429)이다. "
                     + "본인 아이디어만(`I002`), 없음 `I001`, 보류(HOLD) `I004`, Gemini 사용 불가 `E001`, 대기열이 가득 차면 `E004`는 요청 시점에 바로 반환한다. "
@@ -163,7 +164,8 @@ public class IdeaController {
 
     /** 점수 이력 차트용 총점 이력 (오래된 순). */
     @Operation(summary = "총점 이력 조회",
-            description = "점수 이력 차트용. 평가로 점수가 바뀐 시점마다의 총점 스냅샷과 총점 변화량을 오래된 순으로 반환한다.")
+            description = "점수 이력 차트용. 총점 스냅샷과 총점 변화량을 오래된 순으로 반환한다. 점수가 바뀐 평가·가중치 적용 시점마다 한 건이고, "
+                    + "점수가 그대로여도 평가를 확인한 날은 변화량 0으로 남는다. 바뀐 자료가 있으면 같은 시각의 항목별 평가 이력이 함께 생긴다.")
     @ApiErrors({ErrorCode.IDEA_NOT_FOUND, ErrorCode.IDEA_ACCESS_DENIED})
     @GetMapping("/{id}/history")
     public CommonResponse<ListData<IdeaHistoryResponse>> history(@AuthenticationPrincipal UserPrincipal principal,
@@ -173,7 +175,7 @@ public class IdeaController {
 
     /** 항목별 평가 이력 (최신순): 변화량, 근거 요약, 출처. */
     @Operation(summary = "항목별 평가 이력 조회",
-            description = "점수가 바뀐 평가의 항목별 변화량·변경 후 점수·당시 가중치·근거 요약·출처 URL을 최신순으로 반환한다.")
+            description = "항목별 평가의 변화량·변경 후 점수·당시 가중치·근거 요약·출처 URL을 최신순으로 반환한다. 점수가 바뀐 평가와, 바뀐 자료의 영향을 받았지만 점수는 그대로인 평가(변화량 0)가 담긴다.")
     @ApiErrors({ErrorCode.IDEA_NOT_FOUND, ErrorCode.IDEA_ACCESS_DENIED})
     @GetMapping("/{id}/evaluations")
     public CommonResponse<ListData<EvaluationResponse>> evaluations(@AuthenticationPrincipal UserPrincipal principal,
