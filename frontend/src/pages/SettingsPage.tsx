@@ -6,14 +6,36 @@ export default function SettingsPage({
   user,
   go,
   logout,
+  rename,
   busy,
 }: {
   user: User | null
   go: (page: 'home' | 'leaderboard' | 'mine' | 'settings') => void
   logout: () => void
+  rename: (nickname: string) => Promise<void>
   busy: boolean
 }) {
   const [dialog, setDialog] = useState<'logout' | 'profile' | 'cycle' | null>(null)
+  const [name, setName] = useState(''),
+    [saving, setSaving] = useState(false),
+    [nameError, setNameError] = useState('')
+  function editProfile() {
+    setName(user?.nickname || '')
+    setNameError('')
+    setDialog('profile')
+  }
+  async function saveName() {
+    setSaving(true)
+    setNameError('')
+    try {
+      await rename(name.trim())
+      setDialog(null)
+    } catch (cause) {
+      setNameError(cause instanceof Error ? cause.message : '이름을 바꾸지 못했어요.')
+    } finally {
+      setSaving(false)
+    }
+  }
   useEffect(() => {
     if (!dialog) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -55,7 +77,8 @@ export default function SettingsPage({
               className="settings-icon-action"
               aria-label="회원정보 수정"
               title="회원정보 수정"
-              onClick={() => setDialog('profile')}
+              onClick={editProfile}
+              disabled={!user}
             >
               <svg width="17" height="17" viewBox="0 0 20 20" fill="none" aria-hidden="true">
                 <path
@@ -135,10 +158,35 @@ export default function SettingsPage({
               {dialog === 'logout'
                 ? '현재 계정에서 로그아웃합니다.'
                 : dialog === 'profile'
-                  ? '회원정보 수정 기능은 준비 중이에요.'
+                  ? '이름을 바꿀 수 있어요. 이메일은 바꿀 수 없어요.'
                   : '평가 주기 변경 기능은 준비 중이에요. 현재는 24시간마다 자동 재평가합니다.'}
             </p>
-            {dialog === 'logout' ? (
+            {dialog === 'profile' ? (
+              <form
+                onSubmit={(event) => {
+                  event.preventDefault()
+                  void saveName()
+                }}
+              >
+                <input
+                  className="settings-dialog-input"
+                  aria-label="이름"
+                  autoFocus
+                  maxLength={50}
+                  value={name}
+                  onChange={(event) => setName(event.target.value)}
+                />
+                {nameError && <p role="alert">{nameError}</p>}
+                <div className="settings-dialog-actions">
+                  <button type="button" onClick={() => setDialog(null)} disabled={saving}>
+                    취소
+                  </button>
+                  <button type="submit" className="save" disabled={saving || !name.trim()}>
+                    {saving ? '저장 중…' : '저장'}
+                  </button>
+                </div>
+              </form>
+            ) : dialog === 'logout' ? (
               <div className="settings-dialog-actions">
                 <button type="button" onClick={() => setDialog(null)} disabled={busy}>
                   취소

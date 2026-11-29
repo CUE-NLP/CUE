@@ -82,6 +82,7 @@ class ApiAuthPolicyTest extends PostgresIntegrationTest {
     static List<Endpoint> protectedEndpoints() {
         return List.of(
                 new Endpoint(HttpMethod.GET, "/api/users/me", null),
+                new Endpoint(HttpMethod.PATCH, "/api/users/me", "{\"nickname\":\"새이름\"}"),
                 new Endpoint(HttpMethod.POST, "/api/auth/logout", "{\"refreshToken\":\"x\"}"),
                 new Endpoint(HttpMethod.POST, "/api/ideas", IDEA_BODY),
                 new Endpoint(HttpMethod.POST, "/api/ideas/structure", "{\"text\":\"example\"}"),

@@ -38,6 +38,14 @@ public class UserService {
         return email.trim().toLowerCase(java.util.Locale.ROOT);
     }
 
+    /** 닉네임을 바꾼다. 이메일·비밀번호는 바꿀 수 없다. */
+    @Transactional
+    public UserResponse updateNickname(Long userId, String nickname) {
+        User user = users.findById(userId).orElseThrow(() -> new CustomException(ErrorCode.USER_NOT_FOUND));
+        user.changeNickname(nickname.strip());
+        return UserResponse.from(user);
+    }
+
     @Transactional(readOnly = true)
     public UserResponse get(Long userId) {
         return users.findById(userId)
