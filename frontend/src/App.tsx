@@ -171,9 +171,8 @@ export default function App() {
         setFields({ ...emptyFields, problem: text.slice(0, 5000) })
       } else setFields((old) => ({ ...old, problem: old.problem || text.slice(0, 5000) }))
       navigate('review')
-      const code = cause instanceof ApiError ? ` (${cause.code})` : ''
       setError(
-        `자동 정리를 하지 못했어요${code}. 네 항목을 직접 채워 주세요.${text.length > 5000 ? ' 문제 칸에는 앞 5000자만 들어갔고 원문 전체는 저장할 때 함께 보관돼요.' : ''}`,
+        `자동 정리를 하지 못했어요. 주황색 테두리의 항목을 직접 채워 주세요.${text.length > 5000 ? ' 문제 칸에는 앞 5000자만 들어갔고 원문 전체는 저장할 때 함께 보관돼요.' : ''}`,
       )
     } finally {
       setStructuring(false)
@@ -204,8 +203,7 @@ export default function App() {
       navigate('result')
       if (evaluateError instanceof ApiError && evaluateError.status === 401) fail(evaluateError)
       else if (evaluateError) {
-        const code = evaluateError instanceof ApiError ? ` (${evaluateError.code})` : ''
-        setError(`저장은 됐지만 평가를 요청하지 못했어요${code}. 아래 버튼으로 다시 요청해 주세요.`)
+        setError('저장은 됐지만 평가를 요청하지 못했어요. 아래 버튼으로 다시 요청해 주세요.')
       }
     } catch (cause) {
       fail(cause)
@@ -223,10 +221,10 @@ export default function App() {
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 'E007')
         setError(
-          '이 아이디어는 오늘 이미 평가했어요. 내용을 수정하면 다시 평가할 수 있어요. (E007)',
+          '이 아이디어는 오늘 이미 평가했어요. 내용을 수정하면 다시 평가할 수 있어요.',
         )
       else if (cause instanceof ApiError && cause.code === 'E008')
-        setError('재평가 대기 시간이에요. 잠시 후 다시 요청해 주세요. (E008)')
+        setError('재평가 대기 시간이에요. 잠시 후 다시 요청해 주세요.')
       else fail(cause)
     } finally {
       setBusy(false)
@@ -305,7 +303,7 @@ export default function App() {
     } catch (cause) {
       fail(cause)
       if (cause instanceof ApiError && cause.code === 'I005')
-        setError('평가가 끝난 후 원문을 수정할 수 있어요. (I005)')
+        setError('평가가 끝난 후 원문을 수정할 수 있어요.')
       throw cause
     } finally {
       setBusy(false)
@@ -335,7 +333,7 @@ export default function App() {
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 'I005') {
         setOverlay(null)
-        setError('평가가 끝난 뒤 삭제할 수 있어요. (I005)')
+        setError('평가가 끝난 뒤 삭제할 수 있어요.')
         getIdea(selected.id)
           .then(setSelected)
           .catch(() => undefined)

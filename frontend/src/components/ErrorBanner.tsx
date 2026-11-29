@@ -10,7 +10,7 @@ export function errorText(error: unknown) {
       error.code === 'A010'
     )
       return '로그인이 만료되었습니다. 다시 로그인해 주세요.'
-    return `${error.message} (${error.code})`
+    return error.message
   }
   return error instanceof Error ? error.message : '요청을 처리하지 못했습니다.'
 }
