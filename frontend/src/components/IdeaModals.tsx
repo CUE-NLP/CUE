@@ -249,9 +249,9 @@ export function EditModal({
             text: '비어 있는 항목이 있으면 보류 상태가 되고 평가가 멈춰요.',
             tone: 'bg-[#fff6e8] text-[#b0620c]',
           }
-        : // 저장해도 바로 평가하지 않는다 (팀 설정 EVALUATION_AUTO_ON_SAVE=false)
+        : // 네 항목이 바뀌면 저장 직후 재평가를 요청한다 (App.evaluateAfterStructureChange). 제목만 바꾸면 평가하지 않는다
           {
-            text: '수정한 내용은 다음 자동 평가 때 반영돼요.',
+            text: '고친 내용으로 바로 다시 평가해요.',
             tone: 'bg-[#f5f2ff] text-[#5b4bb7]',
           }
   return (
