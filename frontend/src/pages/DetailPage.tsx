@@ -188,7 +188,6 @@ export default function DetailPage({
     : '구조화 항목을'
   // 평가는 A(근거 4개 지표)와 B(TREND)가 따로 돌아서 FAILED여도 저장된 결과가 있을 수 있다.
   // 결과가 있으면 "일부" 실패(주황), 없으면 전체 실패(빨강)로 안내하고 데이터는 그대로 보여준다.
-  const errorCode = idea.lastEvaluationErrorCode || '알 수 없음'
   const notice: { tone: 'info' | 'warning' | 'error'; text: string } | null =
     idea.status === 'HOLD'
       ? { tone: 'info', text: `보류 · ${missingText} 보완해 주세요.` }
@@ -196,11 +195,11 @@ export default function DetailPage({
         ? evaluated(idea)
           ? {
               tone: 'warning',
-              text: `일부 평가가 완료되지 않았어요 (오류 코드: ${errorCode}). 다음 평가에서 다시 시도돼요.`,
+               text: '일부 평가가 완료되지 않았어요. 잠시 후 이 아이디어의 재평가를 다시 요청해 주세요.',
             }
           : {
               tone: 'error',
-              text: `평가가 완료되지 않았어요 (오류 코드: ${errorCode}). 다음 평가에서 다시 시도돼요.`,
+               text: '평가가 완료되지 않았어요. 잠시 후 이 아이디어의 재평가를 다시 요청해 주세요.',
             }
         : progress
           ? { tone: 'info', text: '평가 중이에요. 끝나면 자동으로 갱신돼요.' }

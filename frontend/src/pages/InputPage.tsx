@@ -8,6 +8,9 @@ type SpeechRecognitionLike = {
   lang: string
   continuous: boolean
   interimResults: boolean
+  onstart: (() => void) | null
+  onaudiostart: (() => void) | null
+  onspeechstart: (() => void) | null
   onresult: ((event: SpeechEvent) => void) | null
   onerror: ((event: { error: string }) => void) | null
   onend: (() => void) | null
@@ -63,7 +66,7 @@ export default function InputPage({
   raw: string
   setRaw: (next: string | ((old: string) => string)) => void
   back: () => void
-  review: () => void
+  review: (text?: string) => void
   busy: boolean
   onError: (error: unknown) => void
   home?: boolean
@@ -75,6 +78,14 @@ export default function InputPage({
     [recording, setRecording] = useState(false),
     [seconds, setSeconds] = useState(0)
   const recognition = useRef<SpeechRecognitionLike | null>(null)
+  const rawRef = useRef(raw)
+  rawRef.current = raw
+  const reviewAfterStop = useRef(false)
+  const recognitionError = useRef(false)
+  const [speechStatus, setSpeechStatus] = useState('')
+  const voiceInput = useRef<HTMLTextAreaElement>(null)
+  const insertion = useRef<{ start: number; end: number } | null>(null)
+  const pendingCaret = useRef<number | null>(null)
   const meterStream = useRef<MediaStream | null>(null)
   const meterContext = useRef<AudioContext | null>(null)
   const meterFrame = useRef<number | null>(null)
@@ -127,6 +138,7 @@ export default function InputPage({
   }
   useEffect(
     () => () => {
+      reviewAfterStop.current = false
       recognition.current?.stop()
       stopMeter()
     },
@@ -137,14 +149,26 @@ export default function InputPage({
     const timer = window.setInterval(() => setSeconds((old) => old + 1), 1000)
     return () => clearInterval(timer)
   }, [recording])
-  function stop() {
+  useEffect(() => {
+    if (pendingCaret.current == null || !voiceInput.current) return
+    voiceInput.current.setSelectionRange(pendingCaret.current, pendingCaret.current)
+    pendingCaret.current = null
+  }, [raw])
+  function rememberSelection(input: HTMLTextAreaElement) {
+    insertion.current = { start: input.selectionStart, end: input.selectionEnd }
+  }
+  function stop(andReview = false) {
+    reviewAfterStop.current = andReview
     recognition.current?.stop()
     stopMeter()
     setRecording(false)
   }
   function start() {
+    recognitionError.current = false
+    setSpeechStatus('브라우저 음성 인식 시작을 요청하는 중입니다.')
     const Speech = speechConstructor()
     if (!Speech) {
+      setSpeechStatus('이 브라우저에서는 음성 받아쓰기를 시작할 수 없습니다.')
       onError(
         new Error(
           '이 브라우저는 음성 받아쓰기를 지원하지 않습니다. Chrome에서 시도하거나 키보드로 입력해 주세요.',
@@ -156,6 +180,10 @@ export default function InputPage({
     instance.lang = 'ko-KR'
     instance.continuous = true
     instance.interimResults = true
+    instance.onstart = () => setSpeechStatus('음성 인식이 시작됐습니다. 말씀해 주세요.')
+    instance.onaudiostart = () => setSpeechStatus('마이크가 연결됐습니다. 말씀해 주세요.')
+    instance.onspeechstart = () =>
+      setSpeechStatus('목소리를 듣고 있습니다. 텍스트로 바꾸는 중입니다.')
     instance.onresult = (event) => {
       let final = '',
         partial = ''
@@ -164,21 +192,54 @@ export default function InputPage({
         if (result.isFinal) final += `${result[0].transcript.trim()} `
         else partial += result[0].transcript
       }
-      if (final)
-        setRaw((old) => `${old}${old && !old.endsWith(' ') ? ' ' : ''}${final}`.slice(0, 10000))
+      if (final) {
+        const old = rawRef.current
+        const start = Math.min(insertion.current?.start ?? old.length, old.length)
+        const end = Math.min(insertion.current?.end ?? old.length, old.length)
+        const before = old.slice(0, start)
+        const after = old.slice(end)
+        const spoken = final.trim()
+        const leading = before && !/\s$/.test(before) ? ' ' : ''
+        const trailing = after && !/^[\s,.!?…]/.test(after) ? ' ' : after ? '' : ' '
+        const updated = `${before}${leading}${spoken}${trailing}${after}`.slice(0, 10000)
+        const caret = Math.min(
+          before.length + leading.length + spoken.length + trailing.length,
+          updated.length,
+        )
+        insertion.current = { start: caret, end: caret }
+        pendingCaret.current = caret
+        rawRef.current = updated
+        setRaw(updated)
+      }
+      if (final || partial) setSpeechStatus('받아쓰기 결과가 입력되고 있습니다.')
       setInterim(partial)
     }
-    instance.onerror = (event) =>
+    instance.onerror = (event) => {
+      recognitionError.current = true
+      setSpeechStatus(
+        `음성 인식 오류: ${event.error}. 마이크 권한과 브라우저 연결을 확인해 주세요.`,
+      )
       onError(
         new Error(
           `음성 인식 오류: ${event.error}. 마이크 권한을 확인하거나 키보드로 입력해 주세요.`,
         ),
       )
+    }
     instance.onend = () => {
       setRecording(false)
       setInterim('')
       recognition.current = null
       stopMeter()
+      if (reviewAfterStop.current) {
+        reviewAfterStop.current = false
+        if (rawRef.current.trim()) review(rawRef.current)
+        else if (!recognitionError.current)
+          setSpeechStatus(
+            '말한 내용이 텍스트로 변환되지 않았습니다. 마이크와 Chrome 음성 인식을 확인해 주세요.',
+          )
+      } else if (!rawRef.current.trim() && !recognitionError.current) {
+        setSpeechStatus('인식 결과 없이 종료됐습니다. 마이크와 Chrome 음성 인식을 확인해 주세요.')
+      }
     }
     recognition.current = instance
     try {
@@ -188,11 +249,16 @@ export default function InputPage({
       meterActive.current = true
       void startMeter()
     } catch {
+      recognition.current = null
+      setSpeechStatus('음성 인식을 시작하지 못했습니다. 브라우저 마이크 권한을 확인해 주세요.')
       onError(new Error('마이크를 시작하지 못했습니다. 브라우저 권한을 확인해 주세요.'))
     }
   }
   function next() {
-    if (recording) stop()
+    if (recording) {
+      stop(true)
+      return
+    }
     if (!raw.trim()) {
       onError(new Error('아이디어를 먼저 입력해 주세요.'))
       return
@@ -252,7 +318,10 @@ export default function InputPage({
           maxLength={10000}
           placeholder="혼자 외국어 회화를 연습할 때 대화 상대를 구하기 어려워요. AI 캐릭터와 실시간으로 대화하면서 부담 없이 연습할 수 있으면 좋겠어요."
           value={raw}
-          onChange={(event) => setRaw(event.target.value)}
+          onChange={(event) => {
+            insertion.current = null
+            setRaw(event.target.value)
+          }}
         />
       ) : (
         <div
@@ -267,20 +336,24 @@ export default function InputPage({
                 ? '음성 입력 완료'
                 : '음성으로 아이디어 남기기'}
           </span>
-          <div className={tw('transcript')}>
-            {raw || interim ? (
-              <>
-                {raw}
-                <span className={tw('interim')}>{interim}</span>
-              </>
-            ) : (
-              <span className={tw('voice-placeholder')}>
-                떠오른 생각을
-                <br />
-                편하게 이야기해 주세요.
-              </span>
-            )}
-          </div>
+          <textarea
+            ref={voiceInput}
+            className={`${tw('transcript')} w-full resize-none border-0 bg-transparent outline-none placeholder:text-[20px] placeholder:text-[#647096]`}
+            aria-label="음성 입력 내용 편집"
+            placeholder={'떠오른 생각을\n편하게 이야기해 주세요.'}
+            maxLength={10000}
+            readOnly={recording}
+            value={raw}
+            onChange={(event) => {
+              rawRef.current = event.target.value
+              setRaw(event.target.value)
+              rememberSelection(event.target)
+            }}
+            onSelect={(event) => {
+              if (!recording) rememberSelection(event.currentTarget)
+            }}
+          />
+          {interim && <span className={tw('interim')}>{interim}</span>}
           <div
             ref={waveform}
             className={`waveform ${recording ? 'active' : ''} ${tw(`waveform ${recording ? 'active' : ''}`)}`}
@@ -293,7 +366,7 @@ export default function InputPage({
           <button
             className={`mic-button ${tw('mic-button')} ${recording ? 'recording' : ''}`}
             aria-label={recording ? '녹음 중지' : '녹음 시작'}
-            onClick={recording ? stop : start}
+            onClick={recording ? () => stop() : start}
           >
             {recording ? (
               <span className="stop-square" aria-hidden="true" />
@@ -301,13 +374,22 @@ export default function InputPage({
               <MicIcon size={32} />
             )}
           </button>
-          <span className={tw('voice-tip')}>
+          <span className={tw('voice-tip')} style={speechStatus ? { marginBottom: 0 } : undefined}>
             {recording
               ? '눌러서 녹음을 마칠 수 있어요.'
               : raw
-                ? '다시 녹음하려면 마이크를 눌러주세요.'
+                ? '내용을 고치거나 커서를 놓고 다시 녹음할 수 있어요.'
                 : '마이크를 눌러 녹음을 시작하세요.'}
           </span>
+          {speechStatus && (
+            <p
+              className="mt-2 max-w-[280px] self-center text-center text-xs text-[#6938ff]"
+              role="status"
+              aria-live="polite"
+            >
+              {speechStatus}
+            </p>
+          )}
         </div>
       )}
       <div className={`bottom-actions ${tw('bottom-actions')}`}>

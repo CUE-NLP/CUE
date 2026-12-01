@@ -232,8 +232,9 @@ export function EditModal({
   const titleChanged = fields.title.trim() !== original.title.trim()
   if (titleChanged) changed.title = fields.title.trim()
   const hasChange = Object.keys(changed).length > 0
-  // 하나라도 비어 있으면 백엔드가 보류(HOLD)로 바꾸고, 모두 채워진 채 내용이 바뀌면 다음 평가에서 처음부터 다시 평가한다
+  // 빈 항목은 보류로 저장하고, 구조화 내용이 바뀐 ACTIVE 아이디어는 저장 직후 평가를 요청한다.
   const hasEmpty = fieldLabels.some(({ key }) => !fields[key].trim())
+  const structureChanged = fieldLabels.some(({ key }) => changed[key] !== undefined)
   const notice = evaluating
     ? {
         text: '평가 중에는 수정할 수 없어요. 평가가 끝난 뒤 다시 시도해 주세요.',
@@ -249,11 +250,17 @@ export function EditModal({
             text: '비어 있는 항목이 있으면 보류 상태가 되고 평가가 멈춰요.',
             tone: 'bg-[#fff6e8] text-[#b0620c]',
           }
-        : // 네 항목이 바뀌면 저장 직후 재평가를 요청한다 (App.evaluateAfterStructureChange). 제목만 바꾸면 평가하지 않는다
-          {
-            text: '고친 내용으로 바로 다시 평가해요.',
-            tone: 'bg-[#f5f2ff] text-[#5b4bb7]',
-          }
+        : structureChanged
+          ? {
+              text: '구조화 내용을 저장하면 이 아이디어의 재평가를 바로 요청해요. 결과는 평가가 끝나면 반영돼요.',
+              tone: 'bg-[#f5f2ff] text-[#5b4bb7]',
+            }
+          : titleChanged
+            ? {
+                text: '제목만 수정하면 점수는 그대로예요.',
+                tone: 'bg-[#f5f2ff] text-[#5b4bb7]',
+              }
+            : null
   return (
     <Modal title="구조화 항목 수정" close={close} className={tw('edit-sheet')}>
       <h2 className="font-bold">구조화 항목 수정</h2>

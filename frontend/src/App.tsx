@@ -140,8 +140,8 @@ export default function App() {
     structuredText.current = ''
     navigate('input')
   }
-  async function beginReview() {
-    const text = raw.trim()
+  async function beginReview(textOverride?: string) {
+    const text = (textOverride ?? raw).trim()
     // 글을 바꾸지 않았으면 이미 받은 결과와 사용자가 고친 내용을 그대로 쓴다
     if (text === structuredText.current) {
       navigate('review')
@@ -220,9 +220,7 @@ export default function App() {
       setSelected({ ...result.idea, evaluationStatus: result.status })
     } catch (cause) {
       if (cause instanceof ApiError && cause.code === 'E007')
-        setError(
-          '이 아이디어는 오늘 이미 평가했어요. 내용을 수정하면 다시 평가할 수 있어요.',
-        )
+        setError('이 아이디어는 오늘 이미 평가했어요. 내용을 수정하면 다시 평가할 수 있어요.')
       else if (cause instanceof ApiError && cause.code === 'E008')
         setError('재평가 대기 시간이에요. 잠시 후 다시 요청해 주세요.')
       else fail(cause)
@@ -425,7 +423,7 @@ export default function App() {
             raw={raw}
             setRaw={setRaw}
             back={() => navigate('leaderboard')}
-            review={() => void beginReview()}
+            review={(text) => void beginReview(text)}
             busy={structuring}
             onError={fail}
             home
@@ -470,7 +468,7 @@ export default function App() {
             raw={raw}
             setRaw={setRaw}
             back={() => navigate('home')}
-            review={() => void beginReview()}
+            review={(text) => void beginReview(text)}
             busy={structuring}
             onError={fail}
           />
